@@ -105,6 +105,9 @@ function normalizeSnapshot(
     ...(typeof rawForm.showMarkers === "boolean"
       ? { showMarkers: rawForm.showMarkers }
       : {}),
+    ...(typeof rawForm.showCustomMarkers === "boolean"
+      ? { showCustomMarkers: rawForm.showCustomMarkers }
+      : {}),
     ...(typeof rawForm.showRoutes === "boolean"
       ? { showRoutes: rawForm.showRoutes }
       : {}),

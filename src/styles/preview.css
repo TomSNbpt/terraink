@@ -27,6 +27,18 @@
   background-size: 26px 26px;
 }
 
+.poster-viewport.is-view-zoomed {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.poster-viewport.is-view-panning {
+  cursor: grabbing;
+  user-select: none;
+  touch-action: none;
+}
+
 /* ── Poster frame ── */
 
 .poster-frame {
@@ -36,24 +48,46 @@
   width: min(100%, calc(82vh * var(--poster-aspect, 0.6666667)));
   max-width: 100%;
   max-height: 82vh;
-  overflow: hidden;
+  overflow: visible;
   border-radius: 4px;
-  border: 1px solid rgba(179, 210, 230, 0.28);
-  box-shadow:
-    0 24px 34px rgba(0, 0, 0, 0.5),
-    0 8px 14px rgba(0, 0, 0, 0.42);
+}
+
+.poster-frame.is-view-zoomed {
+  z-index: 14;
 }
 
 .poster-frame.is-bleed-preview {
   overflow: visible;
-  border-color: transparent;
-  box-shadow: none;
   width: min(
     calc(100% / var(--bleed-scale-x, 1)),
     calc((82vh / var(--bleed-scale-y, 1)) * var(--poster-aspect, 0.6666667))
   );
   max-width: calc(100% / var(--bleed-scale-x, 1));
   max-height: calc(82vh / var(--bleed-scale-y, 1));
+}
+
+.poster-zoom-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: 4px;
+  border: 1px solid rgba(179, 210, 230, 0.28);
+  box-shadow:
+    0 24px 34px rgba(0, 0, 0, 0.5),
+    0 8px 14px rgba(0, 0, 0, 0.42);
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.poster-zoom-surface.is-bleed-preview {
+  overflow: visible;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.poster-zoom-surface.is-transitioning {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .poster-map-stage {
@@ -263,6 +297,10 @@
   position: absolute;
   transform: translate(-50%, -50%);
   pointer-events: none;
+}
+
+.poster-marker.is-dblclickable {
+  pointer-events: auto;
 }
 
 .poster-marker.is-draggable {

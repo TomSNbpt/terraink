@@ -85,6 +85,7 @@ export interface PosterForm {
   includeRoadMinorLow: boolean;
   includeRoadOutline: boolean;
   showMarkers: boolean;
+  showCustomMarkers: boolean;
   showRoutes: boolean;
   colorBrightness: string;
   colorContrast: string;
@@ -267,6 +268,9 @@ export function posterReducer(
         // Clear selected location when location/lat/lon field changes
         ...(["location", "latitude", "longitude"].includes(action.name)
           ? { selectedLocation: null }
+          : {}),
+        ...(action.name === "showCustomMarkers" && !action.value
+          ? { isMarkerEditorActive: false, activeMarkerId: null }
           : {}),
       };
     }
@@ -599,6 +603,10 @@ export function posterReducer(
     case "SET_MARKER_EDITOR_ACTIVE":
       return {
         ...state,
+        form:
+          action.active && !state.form.showCustomMarkers
+            ? { ...state.form, showCustomMarkers: true }
+            : state.form,
         isMarkerEditorActive: action.active,
         activeMarkerId: action.active ? state.activeMarkerId : null,
       };
@@ -612,6 +620,9 @@ export function posterReducer(
     case "ADD_MARKER":
       return {
         ...state,
+        form: state.form.showCustomMarkers
+          ? state.form
+          : { ...state.form, showCustomMarkers: true },
         markers: [...state.markers, action.marker],
       };
 

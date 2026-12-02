@@ -9,6 +9,7 @@ import { usePosterContext } from "./PosterContext";
 import AdUnit from "@/shared/ui/AdUnit";
 import { AD_SLOT_SIDEBAR, ADS_SIDEBAR_ENABLED } from "@/core/config";
 import { useMapSync } from "@/features/map/application/useMapSync";
+import { usePosterViewZoom } from "../application/usePosterViewZoom";
 import MapPreview from "@/features/map/ui/MapPreview";
 import MarkerOverlay from "@/features/markers/ui/MarkerOverlay";
 import RouteOverlay from "@/features/routes/ui/RouteOverlay";
@@ -77,7 +78,7 @@ export default function PreviewPanel() {
     isMarkerEditorActive,
     activeMarkerId,
   } = state;
-  const hasVisibleMarkers = form.showMarkers && state.markers.length > 0;
+  const hasVisibleMarkers = form.showCustomMarkers && state.markers.length > 0;
   const {
     mapCenter,
     mapZoom,
@@ -89,6 +90,7 @@ export default function PreviewPanel() {
     overzoomScale,
   } = useMapSync(state, dispatch, mapRef);
 
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
   const ghostCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -211,13 +213,34 @@ export default function PreviewPanel() {
       ? form.displayContinent || "Europe"
       : "Earth";
 
+  const {
+    viewZoom,
+    viewPanX,
+    viewPanY,
+    isViewZoomed,
+    isViewPanning,
+    isViewTransitioning,
+    resetViewZoom,
+  } = usePosterViewZoom({
+    viewportRef,
+    frameRef,
+    enabled: !isEditing,
+    resetKey: state.presetLoadSeq,
+    aspectKey: aspect,
+  });
+
   const handleStartEditing = useCallback(() => {
+    resetViewZoom(false);
     setIsEditing(true);
     const map = mapRef.current;
     if (map) {
       setMapBearing(map.getBearing());
     }
-  }, [mapRef]);
+  }, [mapRef, resetViewZoom]);
+
+  const handleResetViewZoom = useCallback(() => {
+    resetViewZoom(true);
+  }, [resetViewZoom]);
 
   const handleFinishEditing = useCallback(() => {
     setIsEditing(false);
@@ -429,6 +452,14 @@ export default function PreviewPanel() {
     [dispatch],
   );
 
+  const handleMarkerDoubleClick = useCallback(
+    (markerId: string) => {
+      dispatch({ type: "SET_ACTIVE_MARKER", markerId });
+      dispatch({ type: "SET_MARKER_EDITOR_ACTIVE", active: true });
+    },
+    [dispatch],
+  );
+
   const handleMarkerSizeChange = useCallback(
     (markerId: string, size: number) => {
       dispatch({
@@ -442,7 +473,12 @@ export default function PreviewPanel() {
 
   return (
     <section className="preview-panel">
-      <div className="poster-viewport">
+      <div
+        ref={viewportRef}
+        className={`poster-viewport${
+          !isEditing && isViewZoomed ? " is-view-zoomed" : ""
+        }${isViewPanning ? " is-view-panning" : ""}`}
+      >
         {/* Desktop ghost layer: canvas clone of the main map at reduced opacity */}
         <div className="poster-ghost-layer" aria-hidden="true">
           <canvas
@@ -455,7 +491,9 @@ export default function PreviewPanel() {
         </div>
         <div
           ref={frameRef}
-          className={`poster-frame${isBleedPreviewActive ? " is-bleed-preview" : ""}`}
+          className={`poster-frame${
+            isBleedPreviewActive ? " is-bleed-preview" : ""
+          }${!isEditing && isViewZoomed ? " is-view-zoomed" : ""}`}
           style={
             {
               "--poster-aspect": `${aspect}`,
@@ -479,91 +517,106 @@ export default function PreviewPanel() {
           }
         >
           <div
-            className={`poster-map-stage${isBleedPreviewActive ? " is-bleed-active" : ""}`}
+            className={`poster-zoom-surface${
+              isBleedPreviewActive ? " is-bleed-preview" : ""
+            }${isViewTransitioning ? " is-transitioning" : ""}`}
             style={
-              isBleedPreviewActive
+              isViewZoomed || isViewTransitioning
                 ? {
-                    left: `${-bleedMetrics.bleedPercentX}%`,
-                    top: `${-bleedMetrics.bleedPercentY}%`,
-                    width: `${100 + 2 * bleedMetrics.bleedPercentX}%`,
-                    height: `${100 + 2 * bleedMetrics.bleedPercentY}%`,
+                    transform: `translate3d(${viewPanX}px, ${viewPanY}px, 0) scale(${viewZoom})`,
                   }
-                : { inset: 0 }
+                : undefined
             }
           >
-            <MapPreview
-              style={displayMapStyle}
-              center={mapCenter}
-              zoom={mapZoom}
-              bearing={state.targetBearing}
-              presetLoadSeq={state.presetLoadSeq}
-              mapRef={mapRef}
-              interactive={isEditing && !isMarkerEditorActive}
-              allowRotation={isEditing && isRotationEnabled}
-              minZoom={mapMinZoom}
-              maxZoom={mapMaxZoom}
-              overzoomScale={overzoomScale}
-              onMove={handleMove}
-              onMoveEnd={handleMoveEnd}
-            />
-            {form.showMarkers ? (
-              <GradientFades
-                color={displayTheme.ui.bg}
-                bleedRatioY={
-                  isBleedPreviewActive ? bleedMetrics.bleedRatioY : 0
-                }
+            <div
+              className={`poster-map-stage${isBleedPreviewActive ? " is-bleed-active" : ""}`}
+              style={
+                isBleedPreviewActive
+                  ? {
+                      left: `${-bleedMetrics.bleedPercentX}%`,
+                      top: `${-bleedMetrics.bleedPercentY}%`,
+                      width: `${100 + 2 * bleedMetrics.bleedPercentX}%`,
+                      height: `${100 + 2 * bleedMetrics.bleedPercentY}%`,
+                    }
+                  : { inset: 0 }
+              }
+            >
+              <MapPreview
+                style={displayMapStyle}
+                center={mapCenter}
+                zoom={mapZoom}
+                bearing={state.targetBearing}
+                presetLoadSeq={state.presetLoadSeq}
+                mapRef={mapRef}
+                interactive={isEditing && !isMarkerEditorActive}
+                allowRotation={isEditing && isRotationEnabled}
+                minZoom={mapMinZoom}
+                maxZoom={mapMaxZoom}
+                overzoomScale={overzoomScale}
+                onMove={handleMove}
+                onMoveEnd={handleMoveEnd}
               />
-            ) : null}
-            <RouteOverlay
-              routes={displayRoutes}
-              mapRef={mapRef}
-              visible={form.showRoutes}
-              overzoomScale={overzoomScale}
-            />
-            <RouteEndpointsOverlay
-              routes={displayRoutes}
-              customIcons={state.customMarkerIcons}
-              mapRef={mapRef}
-              visible={form.showRoutes}
-              overzoomScale={overzoomScale}
-            />
-            {hasVisibleMarkers ? (
-              <MarkerOverlay
-                markers={displayMarkers}
+              {form.showMarkers ? (
+                <GradientFades
+                  color={displayTheme.ui.bg}
+                  bleedRatioY={
+                    isBleedPreviewActive ? bleedMetrics.bleedRatioY : 0
+                  }
+                />
+              ) : null}
+              <RouteOverlay
+                routes={displayRoutes}
+                mapRef={mapRef}
+                visible={form.showRoutes}
+                overzoomScale={overzoomScale}
+                viewZoom={viewZoom}
+              />
+              <RouteEndpointsOverlay
+                routes={displayRoutes}
                 customIcons={state.customMarkerIcons}
                 mapRef={mapRef}
-                isMarkerEditMode={isMarkerEditorActive}
-                activeMarkerId={activeMarkerId}
-                onActiveMarkerChange={handleMarkerActiveChange}
-                onMarkerPositionChange={handleMarkerPositionChange}
-                onMarkerSizeChange={handleMarkerSizeChange}
+                visible={form.showRoutes}
                 overzoomScale={overzoomScale}
               />
+              {hasVisibleMarkers ? (
+                <MarkerOverlay
+                  markers={displayMarkers}
+                  customIcons={state.customMarkerIcons}
+                  mapRef={mapRef}
+                  isMarkerEditMode={isMarkerEditorActive}
+                  activeMarkerId={activeMarkerId}
+                  onActiveMarkerChange={handleMarkerActiveChange}
+                  onMarkerDoubleClick={!isEditing ? handleMarkerDoubleClick : undefined}
+                  onMarkerPositionChange={handleMarkerPositionChange}
+                  onMarkerSizeChange={handleMarkerSizeChange}
+                  overzoomScale={overzoomScale}
+                />
+              ) : null}
+            </div>
+            {isBleedPreviewActive ? (
+              <BleedOverlay metrics={bleedMetrics} />
             ) : null}
+            <PosterTextOverlay
+              city={cityLabel}
+              country={countryLabel}
+              lat={formLat}
+              lon={formLon}
+              fontFamily={form.fontFamily}
+              textColor={displayTheme.ui.text}
+              landColor={displayTheme.map.land}
+              showPosterText={form.showPosterText}
+              includeCredits={form.includeCredits}
+              showOverlay={form.showMarkers}
+            />
+            <GuidesOverlay
+              guides={state.guides}
+              visible={state.showGuides}
+              showCenter={state.showCenterGuides}
+              widthCm={widthCm}
+              heightCm={heightCm}
+              unit={form.customSizeUnit ?? "in"}
+            />
           </div>
-          {isBleedPreviewActive ? (
-            <BleedOverlay metrics={bleedMetrics} />
-          ) : null}
-          <PosterTextOverlay
-            city={cityLabel}
-            country={countryLabel}
-            lat={formLat}
-            lon={formLon}
-            fontFamily={form.fontFamily}
-            textColor={displayTheme.ui.text}
-            landColor={displayTheme.map.land}
-            showPosterText={form.showPosterText}
-            includeCredits={form.includeCredits}
-            showOverlay={form.showMarkers}
-          />
-          <GuidesOverlay
-            guides={state.guides}
-            visible={state.showGuides}
-            showCenter={state.showCenterGuides}
-            widthCm={widthCm}
-            heightCm={heightCm}
-            unit={form.customSizeUnit ?? "in"}
-          />
 
           <div className="map-controls" aria-label="Map controls">
             {!isEditing ? (
@@ -582,6 +635,8 @@ export default function PreviewPanel() {
                     onRecenter={handleRecenter}
                     onStartEditing={handleStartEditing}
                     onFinishEditing={handleFinishEditing}
+                    viewZoom={viewZoom}
+                    onResetViewZoom={handleResetViewZoom}
                   />
                 </div>
               </>

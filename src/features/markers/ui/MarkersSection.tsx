@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type maplibregl from "maplibre-gl";
 import { usePosterContext } from "@/features/poster/ui/PosterContext";
 import type {
   MarkerDefaults,
@@ -53,6 +54,62 @@ function isSvgFile(file: File) {
 
 function formatCoordinate(value: number) {
   return Number(value).toFixed(6);
+}
+
+function getVisibleMapCenter(
+  map: maplibregl.Map | null,
+  fallbackLat: number,
+  fallbackLon: number,
+): { lat: number; lon: number } {
+  if (!map) {
+    return { lat: fallbackLat, lon: fallbackLon };
+  }
+
+  try {
+    const mapContainer = map.getContainer();
+    const viewport = mapContainer.closest(".poster-viewport");
+    const mapRect = mapContainer.getBoundingClientRect();
+    const mapLayoutWidth = mapContainer.clientWidth;
+    const mapLayoutHeight = mapContainer.clientHeight;
+
+    if (
+      viewport &&
+      mapRect.width > 0 &&
+      mapRect.height > 0 &&
+      mapLayoutWidth > 0 &&
+      mapLayoutHeight > 0
+    ) {
+      const vpRect = viewport.getBoundingClientRect();
+      const visLeft = Math.max(vpRect.left, mapRect.left);
+      const visRight = Math.min(vpRect.right, mapRect.right);
+      const visTop = Math.max(vpRect.top, mapRect.top);
+      const visBottom = Math.min(vpRect.bottom, mapRect.bottom);
+
+      if (visRight > visLeft && visBottom > visTop) {
+        const targetClientX = (visLeft + visRight) / 2;
+        const targetClientY = (visTop + visBottom) / 2;
+        const mapPointX =
+          ((targetClientX - mapRect.left) / mapRect.width) * mapLayoutWidth;
+        const mapPointY =
+          ((targetClientY - mapRect.top) / mapRect.height) * mapLayoutHeight;
+        const unprojected = map.unproject([mapPointX, mapPointY]);
+        if (
+          Number.isFinite(unprojected.lat) &&
+          Number.isFinite(unprojected.lng)
+        ) {
+          return { lat: unprojected.lat, lon: unprojected.lng };
+        }
+      }
+    }
+  } catch {
+    // Fall back to map.getCenter() below if DOM or projection fails.
+  }
+
+  const center = map.getCenter();
+  return {
+    lat: center?.lat ?? fallbackLat,
+    lon: center?.lng ?? fallbackLon,
+  };
 }
 
 function DeleteAllMarkersModal({
@@ -131,6 +188,11 @@ export default function MarkersSection() {
   const [expandedMarkerId, setExpandedMarkerId] = useState<string | null>(null);
   const [isDeleteAllModalOpen, setIsDeleteAllModalOpen] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const lastAddedMarkerRef = useRef<{
+    iconId: string;
+    markerId: string;
+    addedAt: number;
+  } | null>(null);
   const markerThemeColor = effectiveTheme.ui.text;
   const hasMarkers = markers.length > 0;
   const isColorPickerFocused =
@@ -190,23 +252,65 @@ export default function MarkersSection() {
 
   const addMarker = useCallback(
     (iconId: string) => {
-      const center = mapRef.current?.getCenter();
       const fallbackLat = Number(form.latitude) || 0;
       const fallbackLon = Number(form.longitude) || 0;
-      const lat = center?.lat ?? fallbackLat;
-      const lon = center?.lng ?? fallbackLon;
+      const { lat, lon } = getVisibleMapCenter(
+        mapRef.current,
+        fallbackLat,
+        fallbackLon,
+      );
+      const marker = createMarkerItem({
+        lat,
+        lon,
+        iconId,
+        defaults: markerDefaults,
+      });
 
       dispatch({
         type: "ADD_MARKER",
-        marker: createMarkerItem({
-          lat,
-          lon,
-          iconId,
-          defaults: markerDefaults,
-        }),
+        marker,
       });
+
+      lastAddedMarkerRef.current = {
+        iconId,
+        markerId: marker.id,
+        addedAt: Date.now(),
+      };
+
+      return marker.id;
     },
     [dispatch, form.latitude, form.longitude, mapRef, markerDefaults],
+  );
+
+  const handleIconDoubleClick = useCallback(
+    (iconId: string) => {
+      const recent = lastAddedMarkerRef.current;
+      const markerId =
+        recent &&
+        recent.iconId === iconId &&
+        Date.now() - recent.addedAt < 650
+          ? recent.markerId
+          : addMarker(iconId);
+      lastAddedMarkerRef.current = null;
+      setIsSettingsOpen(false);
+      setIsDefaultColorPickerOpen(false);
+      setExpandedMarkerId(markerId);
+      setOpenMarkerColorPickerId(null);
+      dispatch({ type: "SET_ACTIVE_MARKER", markerId });
+      dispatch({ type: "SET_MARKER_EDITOR_ACTIVE", active: true });
+    },
+    [addMarker, dispatch],
+  );
+
+  const toggleShowCustomMarkers = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      dispatch({
+        type: "SET_FIELD",
+        name: "showCustomMarkers",
+        value: event.target.checked,
+      });
+    },
+    [dispatch],
   );
 
   const handleUploadIcon = useCallback(
@@ -354,8 +458,8 @@ export default function MarkersSection() {
     ? buildDynamicColorChoices(activeColorPickerMarker.marker.color, markerColorPalette)
     : null;
   const markerHelpText = isMobileViewport
-    ? "Click an icon to drop a marker on the current map location. Marker settings apply to all markers and can be moved directly on the map. In marker edit mode, drag to move markers and use the marker size slider below the location row to resize."
-    : "Click an icon to drop a marker on the current map location. Marker settings apply to all markers and can be moved directly on the map. In marker edit mode, drag to move, use the arrow keys for fine nudging, use two-finger pinch or mouse wheel to resize, and use scroll or the +/- map controls to zoom.";
+    ? "Tap an icon to drop a marker at the center of the current view, or double-tap to immediately enter marker edit mode. In marker edit mode, drag to move markers and use the marker size slider below the location row to resize."
+    : "Click an icon to drop a marker at the center of the current view, or double-click an icon (or any marker on the map) to immediately enter marker edit mode. In marker edit mode, drag to move, use the arrow keys for fine nudging, and use the mouse wheel or +/- keys to resize.";
 
   return (
     <section className="panel-block color-editor-screen marker-settings-screen">
@@ -434,11 +538,25 @@ export default function MarkersSection() {
       </div>
 
       <div className="markers-section__content">
+        <label className="toggle-field">
+          <span>Show markers</span>
+          <span className="theme-switch">
+            <input
+              type="checkbox"
+              name="showCustomMarkers"
+              checked={Boolean(form.showCustomMarkers)}
+              onChange={toggleShowCustomMarkers}
+            />
+            <span className="theme-switch-track" aria-hidden="true" />
+          </span>
+        </label>
+
         {!isMarkerEditorActive && !isSettingsOpen ? (
           <MarkerPicker
             markerColor={markerDefaults.color}
             customIcons={customMarkerIcons}
             onIconClick={addMarker}
+            onIconDoubleClick={handleIconDoubleClick}
             onUploadIcon={handleUploadIcon}
             onRemoveUploadedIcon={(iconId) =>
               dispatch({ type: "REMOVE_CUSTOM_MARKER_ICON", iconId })

@@ -748,7 +748,7 @@
 
   /* Ghost frame: poster floats above ghost map; no more 100vmax overlay */
   .app-shell > .preview-panel .poster-frame {
-    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.65);
+    box-shadow: none;
     max-height: calc(100vh - 116px);
     width: min(
       calc(100% - 48px),
@@ -757,6 +757,14 @@
     margin-top: var(--poster-frame-margin-top);
     margin-bottom: var(--poster-frame-margin-bottom);
     overflow: visible;
+  }
+
+  .app-shell > .preview-panel .poster-zoom-surface {
+    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.65);
+  }
+
+  .app-shell > .preview-panel .poster-zoom-surface.is-bleed-preview {
+    box-shadow: none;
   }
 
   .app-shell > .preview-panel .poster-frame.is-bleed-preview {

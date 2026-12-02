@@ -1089,6 +1089,32 @@
           "outline": "#163a5e"
         }
       }
+    },
+    "nyc": {
+      "name": "NYC",
+      "description": "Deep Philly Navy & Bell Gold — adjusted for Printful matte poster & mug",
+      "ui": {
+        "bg": "#122B54",
+        "text": "#f17034"
+      },
+      "map": {
+        "land": "#123672",
+        "landcover": "#15315E",
+        "water": "#3e71c0",
+        "waterway": "#436db3",
+        "parks": "#1A3C70",
+        "buildings": "#183666",
+        "aeroway": "#173462",
+        "rail": "#5377AB",
+        "roads": {
+          "major": "#365585",
+          "minor_high": "#284370",
+          "minor_mid": "#1d3359",
+          "minor_low": "#213b66",
+          "path": "#1B345C",
+          "outline": "#0D2042"
+        }
+      }
     }
   },
   "layouts": {
@@ -2805,7 +2831,7 @@
       "id": "preset-41ecb514-19f8-48dd-a88d-e1edc01688cc",
       "name": "Los Angeles",
       "createdAt": "2026-11-25T04:46:36.282Z",
-      "updatedAt": "2026-11-25T04:48:24.962Z",
+      "updatedAt": "2026-11-25T04:53:31.467Z",
       "snapshot": {
         "form": {
           "location": "Los Angeles, California",
@@ -2833,7 +2859,7 @@
           "includeRoadPath": true,
           "includeRoadMinorLow": true,
           "includeRoadOutline": true,
-          "showMarkers": false,
+          "showMarkers": true,
           "showRoutes": true,
           "colorBrightness": "0",
           "colorContrast": "0",
@@ -2923,6 +2949,343 @@
             "id": "guide-c2cf626a-dc33-4157-afa8-2571e47f042a",
             "axis": "y",
             "offsetCm": 39.37
+          }
+        ],
+        "showGuides": true,
+        "bearing": 0
+      }
+    },
+    {
+      "id": "preset-0b364e79-b69b-422c-bf51-cef6694e1c75",
+      "name": "NYC Poster",
+      "createdAt": "2026-11-25T17:05:44.578Z",
+      "updatedAt": "2026-11-25T18:38:53.075Z",
+      "snapshot": {
+        "form": {
+          "location": "New York",
+          "latitude": "40.710688",
+          "longitude": "-74.012517",
+          "distance": "14188",
+          "width": "30.48",
+          "height": "40.64",
+          "customSizeUnit": "in",
+          "theme": "nyc",
+          "layout": "poster_large_portrait",
+          "displayCity": "New York",
+          "displayCountry": "New York",
+          "displayContinent": "North America",
+          "fontFamily": "",
+          "showPosterText": false,
+          "includeCredits": true,
+          "includeLandcover": true,
+          "includeBuildings": false,
+          "includeWater": true,
+          "includeParks": true,
+          "includeAeroway": true,
+          "includeRail": true,
+          "includeRoads": true,
+          "includeRoadPath": true,
+          "includeRoadMinorLow": true,
+          "includeRoadOutline": true,
+          "showMarkers": true,
+          "showRoutes": true,
+          "colorBrightness": "0",
+          "colorContrast": "0",
+          "colorSaturation": "0",
+          "colorHue": "0",
+          "colorWarmth": "0",
+          "colorInvert": false,
+          "colorGrayscale": false,
+          "colorKeepAcrossThemes": false
+        },
+        "customColors": {},
+        "displayNameOverrides": {
+          "city": false,
+          "country": false
+        },
+        "markers": [],
+        "markerDefaults": {
+          "size": 36,
+          "color": "#f17034"
+        },
+        "routes": [
+          {
+            "id": "gpx-51291f28-b741-4ebb-b3ae-4b2ff555f027",
+            "label": "gpx_20251102_id10470_race1_20250929105512",
+            "source": "gpx",
+            "sourceFilename": "gpx_20251102_id10470_race1_20250929105512.gpx",
+            "gpxFile": "gpx_20251102_id10470_race1_20250929105512.gpx",
+            "color": "#f17034",
+            "strokeWidth": 3,
+            "outlineEnabled": true,
+            "outlineColor": "#ffffff",
+            "outlineWidth": 1,
+            "outline2Enabled": false,
+            "outline2Color": "#000000",
+            "outline2Width": 1,
+            "opacity": 1,
+            "lineStyle": "solid",
+            "visible": true,
+            "showEndpoints": true,
+            "startMarker": {
+              "iconId": "circle",
+              "color": "#1b8a3d",
+              "size": 15,
+              "outlineEnabled": true
+            },
+            "finishMarker": {
+              "iconId": "circle",
+              "color": "#d62828",
+              "size": 15,
+              "outlineEnabled": true
+            }
+          }
+        ],
+        "routeDefaults": {
+          "color": "#1A5F7A",
+          "strokeWidth": 3,
+          "outlineEnabled": true,
+          "outlineColor": "#ffffff",
+          "outlineWidth": 1,
+          "outline2Enabled": false,
+          "outline2Color": "#000000",
+          "outline2Width": 1,
+          "opacity": 1,
+          "lineStyle": "solid",
+          "startIconId": "circle",
+          "finishIconId": "flag"
+        },
+        "guides": [
+          {
+            "id": "guide-f3c62e13-2206-4d3a-a0b9-2d891f70dfad",
+            "axis": "x",
+            "offsetCm": 1.27
+          },
+          {
+            "id": "guide-37424751-87a3-40d3-99dc-23dde549457b",
+            "axis": "x",
+            "offsetCm": 29.21
+          },
+          {
+            "id": "guide-b1102a16-241b-466b-a9e7-0ec148b34e22",
+            "axis": "y",
+            "offsetCm": 1.27
+          },
+          {
+            "id": "guide-140228b8-a9ba-45a7-b592-4f9e7924a920",
+            "axis": "y",
+            "offsetCm": 39.37
+          }
+        ],
+        "showGuides": true,
+        "bearing": 0
+      }
+    },
+    {
+      "id": "preset-144ef942-884a-433b-92ed-c47d6d06abd4",
+      "name": "Chicago - Updated",
+      "createdAt": "2026-11-27T15:41:19.598Z",
+      "updatedAt": "2026-11-27T15:41:19.598Z",
+      "snapshot": {
+        "form": {
+          "location": "Cook County, United States",
+          "latitude": "41.903701",
+          "longitude": "-87.610082",
+          "distance": "7232",
+          "width": "30.48",
+          "height": "40.64",
+          "customSizeUnit": "in",
+          "theme": "chicago_marathon_navy",
+          "layout": "poster_large_portrait",
+          "displayCity": "Cook County",
+          "displayCountry": "massachusetts",
+          "displayContinent": "North America",
+          "fontFamily": "",
+          "showPosterText": false,
+          "includeCredits": true,
+          "includeLandcover": true,
+          "includeBuildings": false,
+          "includeWater": true,
+          "includeParks": true,
+          "includeAeroway": true,
+          "includeRail": true,
+          "includeRoads": true,
+          "includeRoadPath": true,
+          "includeRoadMinorLow": true,
+          "includeRoadOutline": true,
+          "showMarkers": false,
+          "showRoutes": true,
+          "colorBrightness": "0",
+          "colorContrast": "0",
+          "colorSaturation": "0",
+          "colorHue": "0",
+          "colorWarmth": "0",
+          "colorInvert": false,
+          "colorGrayscale": false,
+          "colorKeepAcrossThemes": false
+        },
+        "customColors": {},
+        "displayNameOverrides": {
+          "city": false,
+          "country": true
+        },
+        "markers": [],
+        "markerDefaults": {
+          "size": 36,
+          "color": "#FFFFFF"
+        },
+        "routes": [
+          {
+            "id": "gpx-e7c3a354-8a6e-4770-ab0c-2f1bf39dea47",
+            "label": "chicago2026",
+            "source": "gpx",
+            "sourceFilename": "chicago2026.gpx",
+            "color": "#b8142c",
+            "strokeWidth": 2,
+            "opacity": 1,
+            "lineStyle": "solid",
+            "visible": true,
+            "showEndpoints": true,
+            "startMarker": {
+              "iconId": "circle",
+              "color": "#1bab05",
+              "size": 15
+            },
+            "finishMarker": {
+              "iconId": "circle",
+              "color": "#bb0707",
+              "size": 15
+            },
+            "gpxFile": "chicago2026.gpx",
+            "outline2Enabled": true,
+            "mileMarkerSize": 15,
+            "showMileMarkers": true
+          }
+        ],
+        "routeDefaults": {
+          "color": "#FFFFFF",
+          "strokeWidth": 3,
+          "outlineEnabled": true,
+          "outlineColor": "#ffffff",
+          "outlineWidth": 1,
+          "outline2Enabled": false,
+          "outline2Color": "#000000",
+          "outline2Width": 1,
+          "opacity": 1,
+          "lineStyle": "solid",
+          "startIconId": "circle",
+          "finishIconId": "flag"
+        },
+        "guides": [],
+        "showGuides": true,
+        "bearing": 0
+      }
+    },
+    {
+      "id": "preset-c83107bc-27ef-4532-9584-d78c29658d94",
+      "name": "Chicago Mug - Updated",
+      "createdAt": "2026-11-27T15:44:00.798Z",
+      "updatedAt": "2026-11-27T15:44:00.798Z",
+      "snapshot": {
+        "form": {
+          "location": "Cook County, United States",
+          "latitude": "41.894295",
+          "longitude": "-87.505573",
+          "distance": "20639",
+          "width": "22.86",
+          "height": "8.89",
+          "customSizeUnit": "px",
+          "theme": "chicago_marathon_navy",
+          "layout": "mug_11_oz",
+          "displayCity": "Cook County",
+          "displayCountry": "massachusetts",
+          "displayContinent": "North America",
+          "fontFamily": "",
+          "showPosterText": false,
+          "includeCredits": true,
+          "includeLandcover": true,
+          "includeBuildings": false,
+          "includeWater": true,
+          "includeParks": true,
+          "includeAeroway": true,
+          "includeRail": true,
+          "includeRoads": true,
+          "includeRoadPath": true,
+          "includeRoadMinorLow": true,
+          "includeRoadOutline": true,
+          "showMarkers": false,
+          "showRoutes": true,
+          "colorBrightness": "0",
+          "colorContrast": "0",
+          "colorSaturation": "0",
+          "colorHue": "0",
+          "colorWarmth": "0",
+          "colorInvert": false,
+          "colorGrayscale": false,
+          "colorKeepAcrossThemes": false
+        },
+        "customColors": {},
+        "displayNameOverrides": {
+          "city": false,
+          "country": true
+        },
+        "markers": [],
+        "markerDefaults": {
+          "size": 36,
+          "color": "#FFFFFF"
+        },
+        "routes": [
+          {
+            "id": "gpx-e7c3a354-8a6e-4770-ab0c-2f1bf39dea47",
+            "label": "chicago2026",
+            "source": "gpx",
+            "sourceFilename": "chicago2026.gpx",
+            "color": "#b8142c",
+            "strokeWidth": 2,
+            "opacity": 1,
+            "lineStyle": "solid",
+            "visible": true,
+            "showEndpoints": true,
+            "startMarker": {
+              "iconId": "circle",
+              "color": "#119c00",
+              "size": 13
+            },
+            "finishMarker": {
+              "iconId": "circle",
+              "color": "#c50404",
+              "size": 13
+            },
+            "gpxFile": "chicago2026.gpx",
+            "showMileMarkers": true,
+            "mileMarkerSize": 13,
+            "separateOverlaps": false
+          }
+        ],
+        "routeDefaults": {
+          "color": "#FFFFFF",
+          "strokeWidth": 3,
+          "outlineEnabled": true,
+          "outlineColor": "#ffffff",
+          "outlineWidth": 1,
+          "outline2Enabled": false,
+          "outline2Color": "#000000",
+          "outline2Width": 1,
+          "opacity": 1,
+          "lineStyle": "solid",
+          "startIconId": "circle",
+          "finishIconId": "flag"
+        },
+        "guides": [
+          {
+            "id": "guide-d3553b50-f18b-43ce-a4ba-04aaf71dce78",
+            "axis": "x",
+            "offsetCm": 4.936066666666667
+          },
+          {
+            "id": "guide-404ca046-c7e8-420e-8654-2869e753a694",
+            "axis": "x",
+            "offsetCm": 17.923933333333334
           }
         ],
         "showGuides": true,

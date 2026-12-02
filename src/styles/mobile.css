@@ -1367,16 +1367,22 @@
     z-index: 2;
     overflow: visible;
     border-radius: 4px;
+    margin-bottom: 56px;
+  }
+
+  .poster-zoom-surface {
     border: 1px solid rgba(179, 210, 230, 0.24);
     box-shadow:
       0 12px 28px rgba(0, 0, 0, 0.45),
       0 4px 10px rgba(0, 0, 0, 0.32);
-    margin-bottom: 56px;
+  }
+
+  .poster-zoom-surface.is-bleed-preview {
+    border-color: transparent;
+    box-shadow: none;
   }
 
   .poster-frame.is-bleed-preview {
-    border-color: transparent;
-    box-shadow: none;
     width: min(
       calc((100% - 24px) / var(--bleed-scale-x, 1)),
       calc((150vh / var(--bleed-scale-y, 1)) * var(--poster-aspect, 0.6666667))

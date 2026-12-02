@@ -59,6 +59,7 @@ interface MarkerOverlayProps {
   isMarkerEditMode?: boolean;
   activeMarkerId?: string | null;
   onActiveMarkerChange?: (markerId: string | null) => void;
+  onMarkerDoubleClick?: (markerId: string) => void;
   onMarkerPositionChange?: (markerId: string, lat: number, lon: number) => void;
   onMarkerSizeChange?: (markerId: string, size: number) => void;
   overzoomScale: number;
@@ -88,6 +89,7 @@ export default function MarkerOverlay({
   isMarkerEditMode = false,
   activeMarkerId = null,
   onActiveMarkerChange,
+  onMarkerDoubleClick,
   onMarkerPositionChange,
   onMarkerSizeChange,
   overzoomScale,
@@ -144,12 +146,16 @@ export default function MarkerOverlay({
       }
 
       const bounds = overlay.getBoundingClientRect();
-      if (bounds.width <= 0 || bounds.height <= 0) {
+      const layoutWidth = overlay.clientWidth || bounds.width;
+      const layoutHeight = overlay.clientHeight || bounds.height;
+      if (bounds.width <= 0 || bounds.height <= 0 || layoutWidth <= 0 || layoutHeight <= 0) {
         return;
       }
 
-      const x = Math.max(0, Math.min(bounds.width, clientX - bounds.left));
-      const y = Math.max(0, Math.min(bounds.height, clientY - bounds.top));
+      const scaleX = layoutWidth / bounds.width;
+      const scaleY = layoutHeight / bounds.height;
+      const x = Math.max(0, Math.min(layoutWidth, (clientX - bounds.left) * scaleX));
+      const y = Math.max(0, Math.min(layoutHeight, (clientY - bounds.top) * scaleY));
 
       try {
         const mapPointX = x * overzoomScale;
@@ -160,7 +166,7 @@ export default function MarkerOverlay({
         // Ignore projection failures during drag.
       }
     },
-    [isMarkerEditMode, mapRef, onMarkerPositionChange],
+    [isMarkerEditMode, mapRef, onMarkerPositionChange, overzoomScale],
   );
 
   const nudgeMarkerByScreenDelta = useCallback(
@@ -175,8 +181,9 @@ export default function MarkerOverlay({
         return;
       }
 
-      const bounds = overlay.getBoundingClientRect();
-      if (bounds.width <= 0 || bounds.height <= 0) {
+      const layoutWidth = overlay.clientWidth || overlay.getBoundingClientRect().width;
+      const layoutHeight = overlay.clientHeight || overlay.getBoundingClientRect().height;
+      if (layoutWidth <= 0 || layoutHeight <= 0) {
         return;
       }
 
@@ -185,12 +192,12 @@ export default function MarkerOverlay({
         const overlayX = clamp(
           currentPoint.x / overzoomScale + deltaX,
           0,
-          bounds.width,
+          layoutWidth,
         );
         const overlayY = clamp(
           currentPoint.y / overzoomScale + deltaY,
           0,
-          bounds.height,
+          layoutHeight,
         );
         const nextPosition = mapInst.unproject([
           overlayX * overzoomScale,
@@ -201,7 +208,7 @@ export default function MarkerOverlay({
         // Ignore projection failures during keyboard nudging.
       }
     },
-    [isMarkerEditMode, mapRef, onMarkerPositionChange],
+    [isMarkerEditMode, mapRef, onMarkerPositionChange, overzoomScale],
   );
 
   const handleMarkerPointerDown = useCallback(
@@ -238,6 +245,19 @@ export default function MarkerOverlay({
       onMarkerPositionChange,
       updateMarkerByClientPoint,
     ],
+  );
+
+  const handleMarkerDoubleClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const markerId = event.currentTarget.dataset.id;
+      if (!markerId || isMarkerEditMode || !onMarkerDoubleClick) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      onMarkerDoubleClick(markerId);
+    },
+    [isMarkerEditMode, onMarkerDoubleClick],
   );
 
   const handleMarkerTouchStart = useCallback(
@@ -533,6 +553,8 @@ export default function MarkerOverlay({
           key={marker.id}
           data-id={marker.id}
           className={`poster-marker${isMarkerEditMode ? " is-draggable" : ""}${
+            !isMarkerEditMode && onMarkerDoubleClick ? " is-dblclickable" : ""
+          }${
             draggingMarkerId === marker.id ? " is-dragging" : ""
           }${activeMarkerId === marker.id ? " is-selected" : ""}${
             touchResizeState?.markerId === marker.id ? " is-resizing" : ""
@@ -545,6 +567,7 @@ export default function MarkerOverlay({
             } as CSSProperties
           }
           onPointerDown={handleMarkerPointerDown}
+          onDoubleClick={handleMarkerDoubleClick}
           onTouchStart={handleMarkerTouchStart}
           onTouchEnd={handleMarkerTouchEnd}
           onTouchCancel={handleMarkerTouchEnd}

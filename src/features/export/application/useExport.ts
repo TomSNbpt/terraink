@@ -99,7 +99,7 @@ function writePosterExportCount(nextCount: number): void {
 export function useExport() {
   const { state, dispatch, effectiveTheme, mapRef } = usePosterContext();
   const { form } = state;
-  const hasVisibleMarkers = form.showMarkers && state.markers.length > 0;
+  const hasVisibleMarkers = form.showCustomMarkers && state.markers.length > 0;
   const visibleRoutes = useMemo(
     () =>
       form.showRoutes

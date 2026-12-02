@@ -120,6 +120,7 @@ export const DEFAULT_FORM: PosterForm = {
   includeRoadMinorLow: true,
   includeRoadOutline: true,
   showMarkers: true,
+  showCustomMarkers: true,
   showRoutes: true,
   ...COLOR_ADJUST_DEFAULTS,
   colorKeepAcrossThemes: false,

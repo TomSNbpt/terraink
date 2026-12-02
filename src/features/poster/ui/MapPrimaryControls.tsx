@@ -5,6 +5,7 @@ import {
   EyeOffIcon,
   LockIcon,
   RecenterIcon,
+  ResetIcon,
   UnlockIcon,
 } from "@/shared/ui/Icons";
 import { formatInchesNumber } from "@/features/layout/domain/bleed";
@@ -24,6 +25,8 @@ interface MapPrimaryControlsProps {
   onRecenter: () => void;
   onStartEditing: () => void;
   onFinishEditing: () => void;
+  viewZoom?: number;
+  onResetViewZoom?: () => void;
 }
 
 const GUIDE_MODE_META: Record<
@@ -60,7 +63,11 @@ export default function MapPrimaryControls({
   onRecenter,
   onStartEditing,
   onFinishEditing,
+  viewZoom = 1,
+  onResetViewZoom,
 }: MapPrimaryControlsProps) {
+  const isViewZoomed = !isMapEditing && viewZoom > 1.002;
+  const viewZoomPercent = Math.round(viewZoom * 100);
   const guideMeta = GUIDE_MODE_META[guideMode];
   const hasBleed = bleedInches > 0;
   const formattedBleed = formatInchesNumber(bleedInches);
@@ -116,6 +123,18 @@ export default function MapPrimaryControls({
         >
           <RecenterIcon />
           <span>Recenter</span>
+        </button>
+      ) : null}
+      {isViewZoomed && onResetViewZoom ? (
+        <button
+          type="button"
+          className="map-control-btn is-active map-control-btn--view-reset"
+          onClick={onResetViewZoom}
+          title={`Zoomed to ${viewZoomPercent}% — click to reset view to 100%`}
+          aria-label={`Reset view zoom from ${viewZoomPercent}% to 100%`}
+        >
+          <ResetIcon aria-hidden="true" />
+          <span>{viewZoomPercent}% &middot; Reset</span>
         </button>
       ) : null}
       {isMapEditing ? (

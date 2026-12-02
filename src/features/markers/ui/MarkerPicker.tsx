@@ -18,6 +18,7 @@ interface MarkerPickerProps {
   markerColor: string;
   customIcons: MarkerIconDefinition[];
   onIconClick: (iconId: string) => void;
+  onIconDoubleClick?: (iconId: string) => void;
   onUploadIcon?: (file: File) => void | Promise<void>;
   onRemoveUploadedIcon?: (iconId: string) => void;
   onClearUploadedIcons?: () => void;
@@ -29,6 +30,7 @@ const MarkerPicker = memo(function MarkerPicker({
   markerColor,
   customIcons,
   onIconClick,
+  onIconDoubleClick,
   onUploadIcon,
   onRemoveUploadedIcon,
   onClearUploadedIcons,
@@ -81,7 +83,12 @@ const MarkerPicker = memo(function MarkerPicker({
             className={`marker-picker__option${
               selectedIconId === icon.id ? " is-selected" : ""
             }`}
-            onClick={() => onIconClick(icon.id)}
+            onClick={(event) => {
+              if (event.detail < 2) {
+                onIconClick(icon.id);
+              }
+            }}
+            onDoubleClick={() => onIconDoubleClick?.(icon.id)}
             title={icon.label}
           >
             <MarkerVisual icon={icon} size={30} color={markerColor} />
@@ -114,7 +121,12 @@ const MarkerPicker = memo(function MarkerPicker({
             className={`marker-picker__option marker-picker__option--uploaded${
               selectedIconId === icon.id ? " is-selected" : ""
             }`}
-            onClick={() => onIconClick(icon.id)}
+            onClick={(event) => {
+              if (event.detail < 2) {
+                onIconClick(icon.id);
+              }
+            }}
+            onDoubleClick={() => onIconDoubleClick?.(icon.id)}
             title={icon.label}
           >
             {onRemoveUploadedIcon ? (

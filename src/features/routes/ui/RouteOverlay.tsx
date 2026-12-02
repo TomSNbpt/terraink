@@ -8,6 +8,7 @@ interface RouteOverlayProps {
   mapRef: MapInstanceRef;
   visible: boolean;
   overzoomScale: number;
+  viewZoom?: number;
 }
 
 export default function RouteOverlay({
@@ -15,10 +16,15 @@ export default function RouteOverlay({
   mapRef,
   visible,
   overzoomScale,
+  viewZoom = 1,
 }: RouteOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [renderTick, setRenderTick] = useState(0);
+
+  // Quantize backing resolution boost into 3 clean tiers so continuous wheel
+  // zooming avoids reallocating the canvas on every tick while staying crisp.
+  const zoomDetailTier = viewZoom <= 1.25 ? 1 : viewZoom <= 2.5 ? 2 : 4;
 
   useEffect(() => {
     const map = mapRef.current;
@@ -61,16 +67,21 @@ export default function RouteOverlay({
     const cssHeight = container.clientHeight;
     if (cssWidth <= 0 || cssHeight <= 0) return;
 
-    const dpr = window.devicePixelRatio || 1;
-    const pixelWidth = Math.round(cssWidth * dpr);
-    const pixelHeight = Math.round(cssHeight * dpr);
+    const baseDpr = window.devicePixelRatio || 1;
+    const maxSafeScale = 4096 / Math.max(cssWidth, cssHeight);
+    const effectiveDpr = Math.max(
+      baseDpr,
+      Math.min(baseDpr * zoomDetailTier, 4, maxSafeScale),
+    );
+    const pixelWidth = Math.round(cssWidth * effectiveDpr);
+    const pixelHeight = Math.round(cssHeight * effectiveDpr);
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(effectiveDpr, 0, 0, effectiveDpr, 0, 0);
     ctx.clearRect(0, 0, cssWidth, cssHeight);
 
     if (!visible || routes.length === 0) return;
@@ -90,7 +101,7 @@ export default function RouteOverlay({
         }
       },
     );
-  }, [mapRef, routes, visible, overzoomScale, renderTick]);
+  }, [mapRef, routes, visible, overzoomScale, zoomDetailTier, renderTick]);
 
   return (
     <div
