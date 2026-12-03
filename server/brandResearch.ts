@@ -1,4 +1,14 @@
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
+import {
+  clearModelQuotaCooldown,
+  getPrioritizedModels,
+  isAuthError,
+  isModelInQuotaCooldown,
+  isQuotaError,
+  isTransientUpstreamError,
+  markModelQuotaCooldown,
+  shouldUseThinkingLow,
+} from "./geminiModels.ts";
 
 export interface BrandSourceInfo {
   name: string;
@@ -1100,10 +1110,11 @@ Respond ONLY with a valid JSON object (no markdown fences, no extra prose):
   "brandSummary": "1 short sentence describing the official site/logo colors"
 }`;
 
-  // Strategy 1: Gemini with Google Search Grounding (primary model, then fallback model)
-  const searchModels = [primaryModel, fallbackModel].filter(
-    (model, idx, arr) => Boolean(model) && arr.indexOf(model) === idx,
+  // Strategy 1: Gemini with Google Search Grounding (skip models in search/base cooldown)
+  const searchModels = getPrioritizedModels([primaryModel, fallbackModel], true).filter(
+    (model) => !isModelInQuotaCooldown(model, true),
   );
+  const skippedBaseModels = new Set<string>();
 
   for (const model of searchModels) {
     try {
@@ -1114,6 +1125,7 @@ Respond ONLY with a valid JSON object (no markdown fences, no extra prose):
           tools: [{ googleSearch: {} }],
         },
       });
+      clearModelQuotaCooldown(model, true);
 
       const rawText = String(response.text ?? "");
       const parsed = extractJsonSnippet(rawText);
@@ -1153,6 +1165,12 @@ Respond ONLY with a valid JSON object (no markdown fences, no extra prose):
         };
       }
     } catch (error) {
+      if (isAuthError(error)) {
+        return null;
+      }
+      if (isQuotaError(error)) {
+        markModelQuotaCooldown(model, error, true);
+      }
       const status = (error as { status?: unknown })?.status;
       console.warn(
         `[brand-research] Search grounding discovery (${model}) skipped:`,
@@ -1161,19 +1179,21 @@ Respond ONLY with a valid JSON object (no markdown fences, no extra prose):
     }
   }
 
-  // Strategy 2: Structured Gemini classification + live DuckDuckGo web search
-  for (const model of searchModels) {
+  // Strategy 2: Structured Gemini classification (no Search Grounding) + live DuckDuckGo web search
+  for (const model of getPrioritizedModels([primaryModel, fallbackModel], false)) {
+    if (skippedBaseModels.has(model)) continue;
     try {
       const response = await ai.models.generateContent({
         model,
         contents: discoveryPrompt,
         config: {
           responseMimeType: "application/json",
-          ...(model === primaryModel
+          ...(shouldUseThinkingLow(model)
             ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
             : {}),
         },
       });
+      clearModelQuotaCooldown(model, false);
 
       const parsed = extractJsonSnippet(String(response.text ?? ""));
       if (!parsed || !parseTruthyFlag(parsed.hasOfficialSubject)) {
@@ -1206,6 +1226,15 @@ Respond ONLY with a valid JSON object (no markdown fences, no extra prose):
       }
       return null;
     } catch (error) {
+      if (isAuthError(error)) {
+        return null;
+      }
+      if (isQuotaError(error)) {
+        markModelQuotaCooldown(model, error, false);
+        skippedBaseModels.add(model);
+      } else if (isTransientUpstreamError(error)) {
+        skippedBaseModels.add(model);
+      }
       const status = (error as { status?: unknown })?.status;
       console.warn(
         `[brand-research] Fallback official URL discovery (${model}) skipped:`,

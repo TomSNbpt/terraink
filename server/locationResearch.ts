@@ -1,5 +1,16 @@
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import type { RouteRequestPayload } from "./routeResolver.ts";
+import {
+  GEMINI_MODEL_CHAIN,
+  clearModelQuotaCooldown,
+  getPrioritizedModels,
+  isAuthError,
+  isModelInQuotaCooldown,
+  isQuotaError,
+  isTransientUpstreamError,
+  markModelQuotaCooldown,
+  shouldUseThinkingLow,
+} from "./geminiModels.ts";
 
 export type ResearchedLocationCategory =
   | "trail"
@@ -38,8 +49,6 @@ export interface ResearchedLocationResult {
   activityType?: "trail" | "road";
 }
 
-const PRIMARY_MODEL = "gemini-4-hydrogen";
-const FALLBACK_MODEL = "gemini-3.1-flash-lite";
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 250;
 
@@ -323,15 +332,26 @@ export async function researchLocationsWithGemini(
   const cached = readCache(locationResearchCache, cacheKey);
   if (cached) return cached;
 
-  const attempts = [
-    { model: PRIMARY_MODEL, useSearch: true, thinkingLow: true },
-    { model: PRIMARY_MODEL, useSearch: false, thinkingLow: true },
-    { model: FALLBACK_MODEL, useSearch: true, thinkingLow: false },
-    { model: FALLBACK_MODEL, useSearch: false, thinkingLow: false },
+  const attempts: Array<{ model: string; useSearch: boolean; thinkingLow: boolean }> = [
+    ...getPrioritizedModels(GEMINI_MODEL_CHAIN, true)
+      .filter((model) => !isModelInQuotaCooldown(model, true))
+      .map((model) => ({
+        model,
+        useSearch: true,
+        thinkingLow: shouldUseThinkingLow(model),
+      })),
+    ...getPrioritizedModels(GEMINI_MODEL_CHAIN, false).map((model) => ({
+      model,
+      useSearch: false,
+      thinkingLow: shouldUseThinkingLow(model),
+    })),
   ];
 
+  const skippedKeys = new Set<string>();
   let lastError: unknown;
   for (const attempt of attempts) {
+    const key = attempt.useSearch ? `${attempt.model}:search` : attempt.model;
+    if (skippedKeys.has(key) || skippedKeys.has(attempt.model)) continue;
     try {
       const response = await ai.models.generateContent({
         model: attempt.model,
@@ -346,6 +366,7 @@ export async function researchLocationsWithGemini(
           responseSchema: LOCATION_RESEARCH_SCHEMA,
         },
       });
+      clearModelQuotaCooldown(attempt.model, attempt.useSearch);
 
       const rawText = String(response.text ?? "").trim();
       if (!rawText) continue;
@@ -361,6 +382,17 @@ export async function researchLocationsWithGemini(
       return sanitized;
     } catch (error) {
       lastError = error;
+      if (isAuthError(error)) {
+        break;
+      }
+      if (isQuotaError(error)) {
+        markModelQuotaCooldown(attempt.model, error, attempt.useSearch);
+        skippedKeys.add(key);
+        if (!attempt.useSearch) skippedKeys.add(attempt.model);
+      } else if (isTransientUpstreamError(error)) {
+        skippedKeys.add(key);
+        if (!attempt.useSearch) skippedKeys.add(attempt.model);
+      }
     }
   }
 
@@ -432,13 +464,25 @@ export async function researchRoutePayloadWithGemini(
     ? ` Expected OSM route relation name: "${input.osmRelationSearch}".`
     : "";
 
-  const attempts = [
-    { model: PRIMARY_MODEL, useSearch: true, thinkingLow: true },
-    { model: PRIMARY_MODEL, useSearch: false, thinkingLow: true },
-    { model: FALLBACK_MODEL, useSearch: false, thinkingLow: false },
+  const attempts: Array<{ model: string; useSearch: boolean; thinkingLow: boolean }> = [
+    ...getPrioritizedModels(GEMINI_MODEL_CHAIN, true)
+      .filter((model) => !isModelInQuotaCooldown(model, true))
+      .map((model) => ({
+        model,
+        useSearch: true,
+        thinkingLow: shouldUseThinkingLow(model),
+      })),
+    ...getPrioritizedModels(GEMINI_MODEL_CHAIN, false).map((model) => ({
+      model,
+      useSearch: false,
+      thinkingLow: shouldUseThinkingLow(model),
+    })),
   ];
 
+  const skippedKeys = new Set<string>();
   for (const attempt of attempts) {
+    const key = attempt.useSearch ? `${attempt.model}:search` : attempt.model;
+    if (skippedKeys.has(key) || skippedKeys.has(attempt.model)) continue;
     try {
       const response = await ai.models.generateContent({
         model: attempt.model,
@@ -453,6 +497,7 @@ export async function researchRoutePayloadWithGemini(
           responseSchema: ROUTE_RESEARCH_SCHEMA,
         },
       });
+      clearModelQuotaCooldown(attempt.model, attempt.useSearch);
 
       const rawText = String(response.text ?? "").trim();
       if (!rawText) continue;
@@ -497,8 +542,18 @@ export async function researchRoutePayloadWithGemini(
         ...(bbox ? { bbox } : {}),
         ...(waypoints.length >= 2 ? { waypoints } : {}),
       };
-    } catch {
-      // Try next strategy.
+    } catch (error) {
+      if (isAuthError(error)) {
+        break;
+      }
+      if (isQuotaError(error)) {
+        markModelQuotaCooldown(attempt.model, error, attempt.useSearch);
+        skippedKeys.add(key);
+        if (!attempt.useSearch) skippedKeys.add(attempt.model);
+      } else if (isTransientUpstreamError(error)) {
+        skippedKeys.add(key);
+        if (!attempt.useSearch) skippedKeys.add(attempt.model);
+      }
     }
   }
 

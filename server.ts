@@ -19,14 +19,27 @@ import {
   researchRoutePayloadWithGemini,
   type ResearchedLocationBounds,
 } from "./server/locationResearch.ts";
+import {
+  FALLBACK_GEMINI_MODEL,
+  GEMINI_MODEL_CHAIN,
+  PRIMARY_GEMINI_MODEL,
+  callGeminiWithRetry,
+  clearModelQuotaCooldown,
+  extractUpstreamErrorInfo,
+  getPrioritizedModels,
+  isAuthError,
+  isModelInQuotaCooldown,
+  isQuotaError,
+  isTransientUpstreamError,
+  markModelQuotaCooldown,
+  shouldUseThinkingLow,
+} from "./server/geminiModels.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || process.env.APP_PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === "production";
-const PRIMARY_GEMINI_MODEL = "gemini-4-hydrogen";
-const FALLBACK_GEMINI_MODEL = "gemini-3.1-flash-lite";
 
 const HEX6_PATTERN = /^#[0-9A-Fa-f]{6}$/;
 
@@ -460,66 +473,6 @@ function computeNextIncrementedNames(
   return Array.from({ length: count }, (_, idx) => `${baseName} - ${maxIndex + idx + 1}`);
 }
 
-function extractUpstreamErrorInfo(error: unknown): {
-  status: number;
-  statusText: string;
-  detail: string;
-} {
-  const err = error as { status?: unknown; message?: unknown };
-  let status = typeof err?.status === "number" ? err.status : 0;
-  let statusText = "";
-  const rawMessage = String(err?.message ?? "").trim();
-  let detail = rawMessage;
-
-  if (rawMessage.startsWith("{") || rawMessage.includes('"error"')) {
-    const jsonStart = rawMessage.indexOf("{");
-    const jsonEnd = rawMessage.lastIndexOf("}");
-    if (jsonStart >= 0 && jsonEnd > jsonStart) {
-      try {
-        const parsed = JSON.parse(rawMessage.slice(jsonStart, jsonEnd + 1)) as {
-          error?: { code?: unknown; message?: unknown; status?: unknown };
-        };
-        if (parsed?.error) {
-          if (typeof parsed.error.code === "number" && !status) {
-            status = parsed.error.code;
-          }
-          if (typeof parsed.error.status === "string") {
-            statusText = parsed.error.status;
-          }
-          if (typeof parsed.error.message === "string" && parsed.error.message.trim()) {
-            detail = parsed.error.message.trim();
-          }
-        }
-      } catch {
-        // Keep raw message when JSON parsing fails.
-      }
-    }
-  }
-
-  return { status, statusText, detail };
-}
-
-function isQuotaError(error: unknown): boolean {
-  const info = extractUpstreamErrorInfo(error);
-  return (
-    info.status === 429 ||
-    /RESOURCE_EXHAUSTED|quota|rate[- ]?limit/i.test(`${info.statusText} ${info.detail}`)
-  );
-}
-
-function isTransientUpstreamError(error: unknown): boolean {
-  const info = extractUpstreamErrorInfo(error);
-  return (
-    info.status === 500 ||
-    info.status === 502 ||
-    info.status === 503 ||
-    info.status === 504 ||
-    /UNAVAILABLE|high demand|overloaded|temporarily unavailable|DEADLINE_EXCEEDED|INTERNAL/i.test(
-      `${info.statusText} ${info.detail}`,
-    )
-  );
-}
-
 class DesignerGenerationError extends Error {
   causeError: unknown;
   attempts: string[];
@@ -551,29 +504,6 @@ function shouldUseSearchGrounding(
   return !looksLikePureColorTweak;
 }
 
-async function callGeminiWithRetry<T>(
-  fn: () => Promise<T>,
-  maxAttempts = 2,
-  baseDelayMs = 900,
-): Promise<T> {
-  let lastError: unknown;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      return await fn();
-    } catch (error) {
-      lastError = error;
-      if (!isTransientUpstreamError(error) || attempt === maxAttempts) {
-        throw error;
-      }
-      const jitter = Math.floor(Math.random() * 250);
-      await new Promise((resolve) =>
-        setTimeout(resolve, baseDelayMs * attempt + jitter),
-      );
-    }
-  }
-  throw lastError;
-}
-
 type GeminiContentPart =
   | { text: string }
   | { inlineData: { mimeType: string; data: string } };
@@ -589,65 +519,52 @@ async function generateDesignerContent(
     useSearch: boolean;
     useUrlContext: boolean;
     thinkingLow: boolean;
-  }> = useSearchFirst
-    ? [
-        {
-          model: PRIMARY_GEMINI_MODEL,
+  }> = [];
+
+  if (useSearchFirst) {
+    // 1. Try search-grounded models that are NOT currently in search/base cooldown.
+    const searchCandidates = getPrioritizedModels(GEMINI_MODEL_CHAIN, true).filter(
+      (model) => !isModelInQuotaCooldown(model, true),
+    );
+    for (const model of searchCandidates) {
+      const thinkingLow = shouldUseThinkingLow(model);
+      if (useUrlContext && model === PRIMARY_GEMINI_MODEL) {
+        strategies.push({
+          model,
           useSearch: true,
-          useUrlContext,
-          thinkingLow: true,
-        },
-        ...(useUrlContext
-          ? [
-              {
-                model: PRIMARY_GEMINI_MODEL,
-                useSearch: true,
-                useUrlContext: false,
-                thinkingLow: true,
-              },
-            ]
-          : []),
-        {
-          model: PRIMARY_GEMINI_MODEL,
-          useSearch: false,
-          useUrlContext: false,
-          thinkingLow: true,
-        },
-        {
-          model: FALLBACK_GEMINI_MODEL,
-          useSearch: true,
-          useUrlContext: false,
-          thinkingLow: false,
-        },
-        {
-          model: FALLBACK_GEMINI_MODEL,
-          useSearch: false,
-          useUrlContext: false,
-          thinkingLow: false,
-        },
-      ]
-    : [
-        {
-          model: PRIMARY_GEMINI_MODEL,
-          useSearch: false,
-          useUrlContext: false,
-          thinkingLow: true,
-        },
-        {
-          model: FALLBACK_GEMINI_MODEL,
-          useSearch: false,
-          useUrlContext: false,
-          thinkingLow: false,
-        },
-      ];
+          useUrlContext: true,
+          thinkingLow,
+        });
+      }
+      strategies.push({
+        model,
+        useSearch: true,
+        useUrlContext: false,
+        thinkingLow,
+      });
+    }
+  }
+
+  // 2. Always include non-search models ordered with non-cooldown models first
+  //    (so a Search Grounding quota limit still succeeds cleanly on Hydrogen or Flash Lite).
+  for (const model of getPrioritizedModels(GEMINI_MODEL_CHAIN, false)) {
+    strategies.push({
+      model,
+      useSearch: false,
+      useUrlContext: false,
+      thinkingLow: shouldUseThinkingLow(model),
+    });
+  }
 
   let lastError: unknown;
   const attemptsLog: string[] = [];
-  const overloadedModels = new Set<string>();
+  const skippedKeys = new Set<string>();
+  const strategyKey = (s: { model: string; useSearch: boolean }) =>
+    s.useSearch ? `${s.model}:search` : s.model;
 
   for (let i = 0; i < strategies.length; i += 1) {
     const strategy = strategies[i];
-    if (overloadedModels.has(strategy.model)) {
+    if (skippedKeys.has(strategyKey(strategy)) || skippedKeys.has(strategy.model)) {
       continue;
     }
 
@@ -656,7 +573,7 @@ async function generateDesignerContent(
     if (strategy.useUrlContext) tools.push({ urlContext: {} });
 
     try {
-      return await callGeminiWithRetry(
+      const response = await callGeminiWithRetry(
         () =>
           ai.models.generateContent({
             model: strategy.model,
@@ -674,6 +591,8 @@ async function generateDesignerContent(
         2,
         900,
       );
+      clearModelQuotaCooldown(strategy.model, strategy.useSearch);
+      return response;
     } catch (error) {
       lastError = error;
       const info = extractUpstreamErrorInfo(error);
@@ -684,20 +603,25 @@ async function generateDesignerContent(
       const modeTag = strategy.useSearch ? " with web search" : "";
       attemptsLog.push(`${strategy.model}${modeTag} (${codeLabel})`);
 
-      const isAuthError =
-        info.status === 403 ||
-        /API_KEY_INVALID|PERMISSION_DENIED/i.test(`${info.statusText} ${info.detail}`);
+      const authFailure = isAuthError(error);
       const isTransient = isTransientUpstreamError(error);
       const isQuota = isQuotaError(error);
 
+      if (isQuota) {
+        markModelQuotaCooldown(strategy.model, error, strategy.useSearch);
+      }
+
       if (isTransient || isQuota) {
-        // Model itself is unavailable or quota-limited; skip duplicate modes on the same model
-        // and move straight to the fallback model.
-        overloadedModels.add(strategy.model);
+        // When search grounding fails with 429, only skip search strategies on
+        // this model so non-search generation can still run if base quota is available.
+        skippedKeys.add(strategyKey(strategy));
+        if (!strategy.useSearch) {
+          skippedKeys.add(strategy.model);
+        }
       }
 
       const canFallback =
-        !isAuthError &&
+        !authFailure &&
         (isTransient ||
           isQuota ||
           info.status === 404 ||
@@ -705,7 +629,10 @@ async function generateDesignerContent(
 
       const hasRemainingStrategy = strategies
         .slice(i + 1)
-        .some((next) => !overloadedModels.has(next.model));
+        .some(
+          (next) =>
+            !skippedKeys.has(strategyKey(next)) && !skippedKeys.has(next.model),
+        );
 
       if (!canFallback || !hasRemainingStrategy) {
         throw new DesignerGenerationError(error, attemptsLog);
