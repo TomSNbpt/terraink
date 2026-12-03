@@ -124,7 +124,15 @@ export function resolveExportRenderParams(
   const zoom = map.getZoom();
   const pitch = map.getPitch();
   const bearing = map.getBearing();
-  const style = map.getStyle() as StyleSpecification;
+  const rawStyle = map.getStyle() as StyleSpecification;
+  const activeTerrain = map.getTerrain();
+  let style: StyleSpecification;
+  if (activeTerrain) {
+    style = { ...rawStyle, terrain: activeTerrain };
+  } else {
+    const { terrain: _removedTerrain, ...restStyle } = rawStyle;
+    style = restStyle as StyleSpecification;
+  }
 
   const trimExportWidth = exportWidth / exportScaleFactorX;
   const trimExportHeight = exportHeight / exportScaleFactorY;

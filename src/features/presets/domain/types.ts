@@ -21,6 +21,7 @@ export interface PresetSnapshot {
   guides: LayoutGuide[];
   showGuides: boolean;
   bearing?: number;
+  pitch?: number;
   savedThemeFallback?: SavedTheme;
 }
 

@@ -13,6 +13,26 @@ import {
   getBundledGpxSegments,
   normalizeGpxFilename,
 } from "@/features/routes/infrastructure/gpxLibrary";
+import {
+  normalizeContourDensity,
+  normalizeHillshadeMethod,
+  normalizeTerrainExaggeration,
+} from "@/features/map/infrastructure/terrainDem";
+import {
+  normalizeSatelliteColorBands,
+  normalizeSatelliteColorMode,
+  normalizeSatelliteImagerySource,
+  normalizeSatelliteOpacity,
+  normalizeSatelliteSaturation,
+  normalizeSatelliteSimplification,
+} from "@/features/map/infrastructure/satelliteImagery";
+import {
+  normalizePlaceNameDetail,
+  normalizePoliticalBoundaryDetail,
+  normalizeRoadPathStyle,
+  normalizeRoadPathThickness,
+} from "@/features/map/infrastructure/maplibreStyle";
+import { MAP_MAX_PITCH } from "@/features/map/infrastructure/constants";
 
 const STORAGE_KEY = "terraink:presets";
 const DISMISSED_SEEDED_STORAGE_KEY = "terraink:dismissed-seeded-presets";
@@ -87,6 +107,43 @@ function normalizeSnapshot(
     ...(typeof rawForm.includeAeroway === "boolean"
       ? { includeAeroway: rawForm.includeAeroway }
       : {}),
+    ...(typeof rawForm.includePlaceNames === "boolean"
+      ? { includePlaceNames: rawForm.includePlaceNames }
+      : {}),
+    ...(typeof rawForm.placeNameDetail === "string" ||
+    typeof rawForm.placeNameDetail === "number"
+      ? {
+          placeNameDetail: String(
+            normalizePlaceNameDetail(rawForm.placeNameDetail),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.placeNamesPolitical === "boolean"
+      ? { placeNamesPolitical: rawForm.placeNamesPolitical }
+      : {}),
+    ...(typeof rawForm.placeNamesPeaks === "boolean"
+      ? { placeNamesPeaks: rawForm.placeNamesPeaks }
+      : {}),
+    ...(typeof rawForm.placeNamesParks === "boolean"
+      ? { placeNamesParks: rawForm.placeNamesParks }
+      : {}),
+    ...(typeof rawForm.placeNamesWater === "boolean"
+      ? { placeNamesWater: rawForm.placeNamesWater }
+      : {}),
+    ...(typeof rawForm.includePoliticalBoundaries === "boolean"
+      ? { includePoliticalBoundaries: rawForm.includePoliticalBoundaries }
+      : {}),
+    ...(typeof rawForm.politicalBoundaryDetail === "string" ||
+    typeof rawForm.politicalBoundaryDetail === "number"
+      ? {
+          politicalBoundaryDetail: String(
+            normalizePoliticalBoundaryDetail(rawForm.politicalBoundaryDetail),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.politicalBoundariesCounty === "boolean"
+      ? { politicalBoundariesCounty: rawForm.politicalBoundariesCounty }
+      : {}),
     ...(typeof rawForm.includeRail === "boolean"
       ? { includeRail: rawForm.includeRail }
       : {}),
@@ -96,11 +153,115 @@ function normalizeSnapshot(
     ...(typeof rawForm.includeRoadPath === "boolean"
       ? { includeRoadPath: rawForm.includeRoadPath }
       : {}),
+    ...(typeof rawForm.roadPathStyle === "string"
+      ? { roadPathStyle: normalizeRoadPathStyle(rawForm.roadPathStyle) }
+      : {}),
+    ...(typeof rawForm.roadPathThickness === "string" ||
+    typeof rawForm.roadPathThickness === "number"
+      ? {
+          roadPathThickness: String(
+            normalizeRoadPathThickness(rawForm.roadPathThickness),
+          ),
+        }
+      : {}),
     ...(typeof rawForm.includeRoadMinorLow === "boolean"
       ? { includeRoadMinorLow: rawForm.includeRoadMinorLow }
       : {}),
     ...(typeof rawForm.includeRoadOutline === "boolean"
       ? { includeRoadOutline: rawForm.includeRoadOutline }
+      : {}),
+    ...(typeof rawForm.includeTerrain3d === "boolean"
+      ? { includeTerrain3d: rawForm.includeTerrain3d }
+      : {}),
+    ...(typeof rawForm.includeHillshade === "boolean"
+      ? { includeHillshade: rawForm.includeHillshade }
+      : {}),
+    ...(typeof rawForm.terrainExaggeration === "string" ||
+    typeof rawForm.terrainExaggeration === "number"
+      ? {
+          terrainExaggeration: String(
+            normalizeTerrainExaggeration(rawForm.terrainExaggeration),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.hillshadeExaggeration === "string"
+      ? { hillshadeExaggeration: rawForm.hillshadeExaggeration }
+      : {}),
+    ...(typeof rawForm.hillshadeDirection === "string"
+      ? { hillshadeDirection: rawForm.hillshadeDirection }
+      : {}),
+    ...(typeof rawForm.hillshadeMethod === "string"
+      ? { hillshadeMethod: normalizeHillshadeMethod(rawForm.hillshadeMethod) }
+      : {}),
+    ...(typeof rawForm.hillshadeShadowColor === "string"
+      ? { hillshadeShadowColor: rawForm.hillshadeShadowColor }
+      : {}),
+    ...(typeof rawForm.hillshadeHighlightColor === "string"
+      ? { hillshadeHighlightColor: rawForm.hillshadeHighlightColor }
+      : {}),
+    ...(typeof rawForm.includeContours === "boolean"
+      ? { includeContours: rawForm.includeContours }
+      : {}),
+    ...(typeof rawForm.contourDensity === "string"
+      ? { contourDensity: normalizeContourDensity(rawForm.contourDensity) }
+      : {}),
+    ...(typeof rawForm.contourOpacity === "string"
+      ? { contourOpacity: rawForm.contourOpacity }
+      : {}),
+    ...(typeof rawForm.contourColor === "string"
+      ? { contourColor: rawForm.contourColor }
+      : {}),
+    ...(typeof rawForm.includeSatelliteLand === "boolean"
+      ? { includeSatelliteLand: rawForm.includeSatelliteLand }
+      : {}),
+    ...(typeof rawForm.satelliteImagerySource === "string"
+      ? {
+          satelliteImagerySource: normalizeSatelliteImagerySource(
+            rawForm.satelliteImagerySource,
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.satelliteSeamlessColor === "boolean"
+      ? { satelliteSeamlessColor: rawForm.satelliteSeamlessColor }
+      : {}),
+    ...(typeof rawForm.satelliteColorMode === "string"
+      ? {
+          satelliteColorMode: normalizeSatelliteColorMode(
+            rawForm.satelliteColorMode,
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.satelliteOpacity === "string" ||
+    typeof rawForm.satelliteOpacity === "number"
+      ? {
+          satelliteOpacity: String(
+            normalizeSatelliteOpacity(rawForm.satelliteOpacity),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.satelliteSimplification === "string" ||
+    typeof rawForm.satelliteSimplification === "number"
+      ? {
+          satelliteSimplification: String(
+            normalizeSatelliteSimplification(rawForm.satelliteSimplification),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.satelliteColorBands === "string" ||
+    typeof rawForm.satelliteColorBands === "number"
+      ? {
+          satelliteColorBands: String(
+            normalizeSatelliteColorBands(rawForm.satelliteColorBands),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.satelliteSaturation === "string" ||
+    typeof rawForm.satelliteSaturation === "number"
+      ? {
+          satelliteSaturation: String(
+            normalizeSatelliteSaturation(rawForm.satelliteSaturation),
+          ),
+        }
       : {}),
     ...(typeof rawForm.showMarkers === "boolean"
       ? { showMarkers: rawForm.showMarkers }
@@ -288,6 +449,11 @@ function normalizeSnapshot(
       ? raw.bearing
       : 0;
 
+  const pitch =
+    typeof raw.pitch === "number" && Number.isFinite(raw.pitch)
+      ? Math.max(0, Math.min(MAP_MAX_PITCH, raw.pitch))
+      : 0;
+
   const savedThemeFallback =
     isObject(raw.savedThemeFallback) &&
     typeof raw.savedThemeFallback.id === "string" &&
@@ -307,6 +473,7 @@ function normalizeSnapshot(
     guides,
     showGuides,
     bearing,
+    pitch,
     ...(savedThemeFallback ? { savedThemeFallback } : {}),
   };
 }

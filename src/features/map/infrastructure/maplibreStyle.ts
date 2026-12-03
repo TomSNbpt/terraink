@@ -1,9 +1,48 @@
 import type { ResolvedTheme } from "@/features/theme/domain/types";
 import { MAP_OVERZOOM_SCALE } from "@/features/map/infrastructure/constants";
-import { blendHex } from "@/shared/utils/color";
-import type { StyleSpecification } from "maplibre-gl";
+import {
+  CONTOUR_MAJOR_LAYER_ID,
+  CONTOUR_MINOR_LAYER_ID,
+  DEFAULT_CONTOUR_DENSITY,
+  DEFAULT_HILLSHADE_METHOD,
+  HILLSHADE_LAYER_ID,
+  TERRAIN_3D_SOURCE_ID,
+  TERRAIN_CONTOUR_SOURCE_ID,
+  TERRAIN_DEM_PACK_SCALE,
+  TERRAIN_DEM_SOURCE_ID,
+  deriveTerrainColors,
+  getTerrainContourTileUrl,
+  getTerrainDemTileUrl,
+  normalizeContourDensity,
+  normalizeHillshadeMethod,
+  normalizeTerrainExaggeration,
+  type ContourDensity,
+  type HillshadeMethod,
+} from "@/features/map/infrastructure/terrainDem";
+import {
+  DEFAULT_SATELLITE_COLOR_MODE,
+  DEFAULT_SATELLITE_IMAGERY_SOURCE,
+  DEFAULT_SATELLITE_SEAMLESS_COLOR,
+  SATELLITE_LAYER_ID,
+  SATELLITE_SOURCE_ID,
+  getSatelliteSourceMaxZoom,
+  getSatelliteTileUrl,
+  normalizeSatelliteColorBands,
+  normalizeSatelliteColorMode,
+  normalizeSatelliteImagerySource,
+  normalizeSatelliteOpacity,
+  normalizeSatelliteSaturation,
+  normalizeSatelliteSimplification,
+  type SatelliteColorMode,
+  type SatelliteImagerySource,
+} from "@/features/map/infrastructure/satelliteImagery";
+import { clamp } from "@/shared/geo/math";
+import { blendHex, normalizeHexColor } from "@/shared/utils/color";
+import type { SourceSpecification, StyleSpecification } from "maplibre-gl";
 
 const OPENFREEMAP_FALLBACK_SOURCE = "https://tiles.openfreemap.org/planet";
+const OPENFREEMAP_FALLBACK_GLYPHS =
+  "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
 const SOURCE_ID = "openfreemap";
 
 function resolveOpenFreeMapSourceUrl(): string {
@@ -13,15 +52,27 @@ function resolveOpenFreeMapSourceUrl(): string {
   return OPENFREEMAP_FALLBACK_SOURCE;
 }
 
+function resolveOpenFreeMapGlyphsUrl(): string {
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return `${window.location.origin}/api/openfreemap/fonts/{fontstack}/{range}.pbf`;
+  }
+  return OPENFREEMAP_FALLBACK_GLYPHS;
+}
+
 export function transformMapRequest(url: string): { url: string } {
   if (typeof window !== "undefined" && window.location?.origin) {
-    if (url.startsWith("/api/openfreemap/")) {
+    if (
+      url.startsWith("/api/openfreemap/") ||
+      url.startsWith("/api/elevation/") ||
+      url.startsWith("/api/satellite/")
+    ) {
       return { url: `${window.location.origin}${url}` };
     }
     try {
       const parsed = new URL(url);
       if (
-        parsed.pathname.startsWith("/api/openfreemap/") &&
+        (parsed.pathname.startsWith("/api/openfreemap/") ||
+          parsed.pathname.startsWith("/api/elevation/")) &&
         parsed.origin !== window.location.origin
       ) {
         return {
@@ -91,6 +142,96 @@ const MAP_ROAD_MINOR_LOW_CLASSES = [
 
 const MAP_ROAD_PATH_CLASSES = ["path", "pedestrian", "cycleway", "track"];
 const MAP_RAIL_CLASSES = ["rail", "transit"];
+
+export type RoadPathStyle = "solid" | "dashed" | "dotted";
+
+export const ROAD_PATH_STYLE_OPTIONS: {
+  value: RoadPathStyle;
+  label: string;
+}[] = [
+  { value: "solid", label: "Solid" },
+  { value: "dashed", label: "Dashed" },
+  { value: "dotted", label: "Dotted" },
+];
+
+export const DEFAULT_ROAD_PATH_STYLE: RoadPathStyle = "solid";
+export const DEFAULT_ROAD_PATH_THICKNESS = "1";
+export const MIN_ROAD_PATH_THICKNESS = 0.5;
+export const MAX_ROAD_PATH_THICKNESS = 3;
+
+export function normalizeRoadPathStyle(value: unknown): RoadPathStyle {
+  if (value === "dashed" || value === "dotted") return value;
+  return "solid";
+}
+
+export function normalizeRoadPathThickness(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return Number(DEFAULT_ROAD_PATH_THICKNESS);
+  return Number(
+    clamp(
+      Math.round(num * 4) / 4,
+      MIN_ROAD_PATH_THICKNESS,
+      MAX_ROAD_PATH_THICKNESS,
+    ).toFixed(2),
+  );
+}
+
+export const MIN_PLACE_NAME_DETAIL = 1;
+export const MAX_PLACE_NAME_DETAIL = 5;
+export const DEFAULT_PLACE_NAME_DETAIL = "3";
+
+export const PLACE_NAME_DETAIL_LABELS: Record<number, string> = {
+  1: "Countries",
+  2: "States & regions",
+  3: "Cities",
+  4: "Towns",
+  5: "Villages & areas",
+};
+
+export function normalizePlaceNameDetail(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return Number(DEFAULT_PLACE_NAME_DETAIL);
+  return Math.round(clamp(num, MIN_PLACE_NAME_DETAIL, MAX_PLACE_NAME_DETAIL));
+}
+
+export const MIN_POLITICAL_BOUNDARY_DETAIL = 1;
+export const MAX_POLITICAL_BOUNDARY_DETAIL = 3;
+export const DEFAULT_POLITICAL_BOUNDARY_DETAIL = "2";
+
+export const POLITICAL_BOUNDARY_DETAIL_LABELS: Record<number, string> = {
+  1: "Countries",
+  2: "Countries & states",
+  3: "Countries, states & cities",
+};
+
+export function normalizePoliticalBoundaryDetail(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return Number(DEFAULT_POLITICAL_BOUNDARY_DETAIL);
+  return Math.round(
+    clamp(num, MIN_POLITICAL_BOUNDARY_DETAIL, MAX_POLITICAL_BOUNDARY_DETAIL),
+  );
+}
+
+function resolveLabelHaloColor(textHex: string, landHex: string): string {
+  const cleanText = normalizeHexColor(textHex) || "#FFFFFF";
+  const cleanLand = normalizeHexColor(landHex) || "#14202B";
+  const tr = Number.parseInt(cleanText.slice(1, 3), 16);
+  const tg = Number.parseInt(cleanText.slice(3, 5), 16);
+  const tb = Number.parseInt(cleanText.slice(5, 7), 16);
+  const textLum = (0.299 * tr + 0.587 * tg + 0.114 * tb) / 255;
+
+  const lr = Number.parseInt(cleanLand.slice(1, 3), 16);
+  const lg = Number.parseInt(cleanLand.slice(3, 5), 16);
+  const lb = Number.parseInt(cleanLand.slice(5, 7), 16);
+  const landLum = (0.299 * lr + 0.587 * lg + 0.114 * lb) / 255;
+
+  // Use the theme's land color when it already provides clear contrast against
+  // the label text; otherwise fall back to a crisp dark/light halo.
+  if (Math.abs(textLum - landLum) >= 0.35) {
+    return cleanLand;
+  }
+  return textLum >= 0.5 ? "#0B1218" : "#F5F6F2";
+}
 
 /**
  * Two-stage minor/path rendering:
@@ -226,8 +367,39 @@ export function generateMapStyle(
     includeRail?: boolean;
     includeRoads?: boolean;
     includeRoadPath?: boolean;
+    roadPathStyle?: RoadPathStyle;
+    roadPathThickness?: number;
     includeRoadMinorLow?: boolean;
     includeRoadOutline?: boolean;
+    includeTerrain3d?: boolean;
+    includeHillshade?: boolean;
+    terrainExaggeration?: number;
+    hillshadeExaggeration?: number;
+    hillshadeDirection?: number;
+    hillshadeMethod?: HillshadeMethod;
+    hillshadeShadowColor?: string;
+    hillshadeHighlightColor?: string;
+    includeContours?: boolean;
+    contourDensity?: ContourDensity;
+    contourOpacity?: number;
+    contourColor?: string;
+    includeSatelliteLand?: boolean;
+    satelliteImagerySource?: SatelliteImagerySource;
+    satelliteSeamlessColor?: boolean;
+    satelliteColorMode?: SatelliteColorMode;
+    satelliteOpacity?: number;
+    satelliteSimplification?: number;
+    satelliteColorBands?: number;
+    satelliteSaturation?: number;
+    includePlaceNames?: boolean;
+    placeNameDetail?: number;
+    placeNamesPolitical?: boolean;
+    placeNamesPeaks?: boolean;
+    placeNamesParks?: boolean;
+    placeNamesWater?: boolean;
+    includePoliticalBoundaries?: boolean;
+    politicalBoundaryDetail?: number;
+    politicalBoundariesCounty?: boolean;
     distanceMeters?: number;
   },
 ): StyleSpecification {
@@ -247,8 +419,145 @@ export function generateMapStyle(
   const includeRail = options?.includeRail ?? true;
   const includeRoads = options?.includeRoads ?? true;
   const includeRoadPath = options?.includeRoadPath ?? true;
+  const roadPathStyle = normalizeRoadPathStyle(
+    options?.roadPathStyle ?? DEFAULT_ROAD_PATH_STYLE,
+  );
+  const roadPathThickness = normalizeRoadPathThickness(
+    options?.roadPathThickness,
+  );
+  const roadPathDasharray =
+    roadPathStyle === "dashed"
+      ? [2.5, 2]
+      : roadPathStyle === "dotted"
+        ? [0.2, 2.2]
+        : undefined;
+  const roadPathLineCap: "butt" | "round" =
+    roadPathStyle === "dashed" ? "butt" : "round";
   const includeRoadMinorLow = options?.includeRoadMinorLow ?? true;
   const includeRoadOutline = options?.includeRoadOutline ?? true;
+  const includeTerrain3d = options?.includeTerrain3d ?? false;
+  const includeHillshade = options?.includeHillshade ?? false;
+  const terrainExaggeration = normalizeTerrainExaggeration(
+    options?.terrainExaggeration,
+  );
+  const hillshadeExaggeration = clamp(
+    Number.isFinite(options?.hillshadeExaggeration)
+      ? Number(options?.hillshadeExaggeration)
+      : 0.55,
+    0.05,
+    1,
+  );
+  const hillshadeDirection =
+    (((Number.isFinite(options?.hillshadeDirection)
+      ? Number(options?.hillshadeDirection)
+      : 315) %
+      360) +
+      360) %
+    360;
+  const hillshadeMethod = normalizeHillshadeMethod(
+    options?.hillshadeMethod ?? DEFAULT_HILLSHADE_METHOD,
+  );
+  const includeContours = options?.includeContours ?? false;
+  const contourDensity = normalizeContourDensity(
+    options?.contourDensity ?? DEFAULT_CONTOUR_DENSITY,
+  );
+  const contourOpacity = clamp(
+    Number.isFinite(options?.contourOpacity)
+      ? Number(options?.contourOpacity)
+      : 0.45,
+    0.05,
+    1,
+  );
+  const includeSatelliteLand = options?.includeSatelliteLand ?? false;
+  const satelliteImagerySource = normalizeSatelliteImagerySource(
+    options?.satelliteImagerySource ?? DEFAULT_SATELLITE_IMAGERY_SOURCE,
+  );
+  const satelliteSeamlessColor =
+    options?.satelliteSeamlessColor ?? DEFAULT_SATELLITE_SEAMLESS_COLOR;
+  const satelliteColorMode = normalizeSatelliteColorMode(
+    options?.satelliteColorMode ?? DEFAULT_SATELLITE_COLOR_MODE,
+  );
+  const satelliteOpacity = normalizeSatelliteOpacity(options?.satelliteOpacity);
+  const satelliteSimplification = normalizeSatelliteSimplification(
+    options?.satelliteSimplification,
+  );
+  const satelliteColorBands = normalizeSatelliteColorBands(
+    options?.satelliteColorBands,
+  );
+  const satelliteSaturation = normalizeSatelliteSaturation(
+    options?.satelliteSaturation,
+  );
+  const satelliteRasterSaturation = clamp(
+    Number((satelliteSaturation - 1).toFixed(3)),
+    -1,
+    1,
+  );
+  const includePlaceNames =
+    (options?.includePlaceNames ?? false) && !includeTerrain3d;
+  const placeNameDetail = normalizePlaceNameDetail(options?.placeNameDetail);
+  const placeNamesPolitical = options?.placeNamesPolitical ?? true;
+  const placeNamesPeaks = options?.placeNamesPeaks ?? true;
+  const placeNamesParks = options?.placeNamesParks ?? true;
+  const placeNamesWater = options?.placeNamesWater ?? true;
+  const includePoliticalBoundaries =
+    options?.includePoliticalBoundaries ?? false;
+  const politicalBoundaryDetail = normalizePoliticalBoundaryDetail(
+    options?.politicalBoundaryDetail,
+  );
+  const politicalBoundariesCounty =
+    options?.politicalBoundariesCounty ?? false;
+  const placeLabelTextColor =
+    normalizeHexColor(theme.ui.text || "") || "#FFFFFF";
+  const politicalBoundaryColor =
+    normalizeHexColor(theme.ui.text || "") || "#1F2933";
+  const placeLabelHaloColor = resolveLabelHaloColor(
+    placeLabelTextColor,
+    theme.map.land || "#14202B",
+  );
+  const labelSizeScale = Math.pow(MAP_OVERZOOM_SCALE, 0.85);
+  const scaledLabelSizeExpr = (stops: [number, number][]): any =>
+    widthExpr(scaledStops(stops, labelSizeScale));
+  const labelNameExpr: any = [
+    "coalesce",
+    ["get", "name:en"],
+    ["get", "name:latin"],
+    ["get", "name"],
+  ];
+  const waterNameFilter: any =
+    placeNameDetail <= 1
+      ? ["match", ["get", "class"], ["ocean", "sea"], true, false]
+      : placeNameDetail === 2
+        ? [
+            "match",
+            ["get", "class"],
+            ["ocean", "sea", "bay", "strait", "gulf"],
+            true,
+            false,
+          ]
+        : ["has", "name"];
+  const naturalRankMax =
+    placeNameDetail <= 2 ? 2 : placeNameDetail === 3 ? 5 : placeNameDetail === 4 ? 12 : 9999;
+  const naturalRankFilter: any =
+    placeNameDetail >= 5
+      ? ["has", "name"]
+      : [
+          "all",
+          ["has", "name"],
+          ["<=", ["coalesce", ["get", "rank"], 99], naturalRankMax],
+        ];
+  const derivedTerrain = deriveTerrainColors(theme);
+  const hillshadeShadowColor =
+    normalizeHexColor(options?.hillshadeShadowColor ?? "") ||
+    derivedTerrain.shadow;
+  const hillshadeHighlightColor =
+    normalizeHexColor(options?.hillshadeHighlightColor ?? "") ||
+    derivedTerrain.highlight;
+  const hillshadeAccentColor =
+    normalizeHexColor(options?.hillshadeShadowColor ?? "")
+      ? blendHex(theme.map.land || "#ffffff", hillshadeShadowColor, 0.5)
+      : derivedTerrain.accent;
+  const contourColor =
+    normalizeHexColor(options?.contourColor ?? "") || derivedTerrain.contour;
   const buildingMinZoom = resolveBuildingMinZoom(options?.distanceMeters);
 
   const minorHighCasingStops = scaledStops(
@@ -259,7 +568,10 @@ export function generateMapStyle(
     MAP_ROAD_MINOR_MID_DETAIL_WIDTH_STOPS,
     1.15,
   );
-  const pathCasingStops = scaledStops(MAP_ROAD_PATH_DETAIL_WIDTH_STOPS, 1.6);
+  const pathCasingStops = scaledStops(
+    MAP_ROAD_PATH_DETAIL_WIDTH_STOPS,
+    1.6 * roadPathThickness,
+  );
   const majorCasingStops = scaledStops(MAP_ROAD_MAJOR_WIDTH_STOPS, 1.38);
   const waterwayWidthStops = compensateLineWidthStops(MAP_WATERWAY_WIDTH_STOPS);
   const railWidthStops = compensateLineWidthStops(MAP_RAIL_WIDTH_STOPS);
@@ -273,7 +585,7 @@ export function generateMapStyle(
     MAP_ROAD_MINOR_LOW_OVERVIEW_WIDTH_STOPS,
   );
   const roadPathOverviewWidthStops = compensateLineWidthStops(
-    MAP_ROAD_PATH_OVERVIEW_WIDTH_STOPS,
+    scaledStops(MAP_ROAD_PATH_OVERVIEW_WIDTH_STOPS, roadPathThickness),
   );
   const roadMinorDetailHighWidthStops = compensateLineWidthStops(
     MAP_ROAD_MINOR_HIGH_DETAIL_WIDTH_STOPS,
@@ -285,7 +597,7 @@ export function generateMapStyle(
     MAP_ROAD_MINOR_LOW_DETAIL_WIDTH_STOPS,
   );
   const roadPathDetailWidthStops = compensateLineWidthStops(
-    MAP_ROAD_PATH_DETAIL_WIDTH_STOPS,
+    scaledStops(MAP_ROAD_PATH_DETAIL_WIDTH_STOPS, roadPathThickness),
   );
   const roadMajorWidthStops = compensateLineWidthStops(
     MAP_ROAD_MAJOR_WIDTH_STOPS,
@@ -301,15 +613,134 @@ export function generateMapStyle(
   const roadPathColor = theme.map.roads.path;
   const roadOutlineColor = theme.map.roads.outline;
 
+  const contourMinorWidthStops = compensateLineWidthStops([
+    [5, 0.35],
+    [10, 0.5],
+    [14, 0.72],
+    [18, 1.05],
+  ]);
+  const contourMajorWidthStops = compensateLineWidthStops([
+    [5, 0.7],
+    [10, 0.95],
+    [14, 1.35],
+    [18, 1.9],
+  ]);
+
+  const sources: Record<string, SourceSpecification> = {
+    [SOURCE_ID]: {
+      type: "vector",
+      url: resolveOpenFreeMapSourceUrl(),
+      maxzoom: SOURCE_MAX_ZOOM,
+    },
+  };
+
+  const buildDemSourceSpec = (): SourceSpecification =>
+    terrainExaggeration > 1.001
+      ? {
+          type: "raster-dem",
+          tiles: [getTerrainDemTileUrl(terrainExaggeration)],
+          encoding: "custom",
+          redFactor: 256 * TERRAIN_DEM_PACK_SCALE,
+          greenFactor: TERRAIN_DEM_PACK_SCALE,
+          blueFactor: TERRAIN_DEM_PACK_SCALE / 256,
+          baseShift: 32768 * TERRAIN_DEM_PACK_SCALE,
+          tileSize: 256,
+          maxzoom: 14,
+        }
+      : {
+          type: "raster-dem",
+          tiles: [getTerrainDemTileUrl(1)],
+          encoding: "terrarium",
+          tileSize: 256,
+          maxzoom: 14,
+        };
+
+  if (includeHillshade) {
+    sources[TERRAIN_DEM_SOURCE_ID] = buildDemSourceSpec();
+  }
+
+  if (includeTerrain3d) {
+    sources[TERRAIN_3D_SOURCE_ID] = buildDemSourceSpec();
+  }
+
+  if (includeContours) {
+    sources[TERRAIN_CONTOUR_SOURCE_ID] = {
+      type: "vector",
+      tiles: [getTerrainContourTileUrl(contourDensity, terrainExaggeration)],
+      maxzoom: 15,
+    };
+  }
+
+  if (includeSatelliteLand) {
+    sources[SATELLITE_SOURCE_ID] = {
+      type: "raster",
+      tiles: [
+        getSatelliteTileUrl(
+          satelliteImagerySource,
+          satelliteColorMode,
+          satelliteSimplification,
+          satelliteColorBands,
+          satelliteSeamlessColor,
+        ),
+      ],
+      tileSize: 256,
+      maxzoom: getSatelliteSourceMaxZoom(satelliteImagerySource),
+    };
+  }
+
+  const hillshadePaint: Record<string, unknown> =
+    hillshadeMethod === "multidirectional"
+      ? {
+          "hillshade-method": "multidirectional",
+          "hillshade-exaggeration": hillshadeExaggeration,
+          "hillshade-exaggeration-transition": { duration: 0 },
+          "hillshade-illumination-anchor": "viewport",
+          "hillshade-illumination-direction": [
+            (hillshadeDirection - 45 + 360) % 360,
+            hillshadeDirection,
+            (hillshadeDirection + 45) % 360,
+          ],
+          "hillshade-illumination-altitude": [30, 45, 30],
+          "hillshade-shadow-color": [
+            hillshadeShadowColor,
+            hillshadeShadowColor,
+            hillshadeShadowColor,
+          ],
+          "hillshade-shadow-color-transition": { duration: 0 },
+          "hillshade-highlight-color": [
+            hillshadeHighlightColor,
+            hillshadeHighlightColor,
+            hillshadeHighlightColor,
+          ],
+          "hillshade-highlight-color-transition": { duration: 0 },
+          "hillshade-accent-color": hillshadeAccentColor,
+        }
+      : {
+          "hillshade-method": hillshadeMethod,
+          "hillshade-exaggeration": hillshadeExaggeration,
+          "hillshade-exaggeration-transition": { duration: 0 },
+          "hillshade-illumination-anchor": "viewport",
+          "hillshade-illumination-direction": hillshadeDirection,
+          "hillshade-illumination-altitude": 45,
+          "hillshade-shadow-color": hillshadeShadowColor,
+          "hillshade-shadow-color-transition": { duration: 0 },
+          "hillshade-highlight-color": hillshadeHighlightColor,
+          "hillshade-highlight-color-transition": { duration: 0 },
+          "hillshade-accent-color": hillshadeAccentColor,
+        };
+
   return {
     version: 8,
-    sources: {
-      [SOURCE_ID]: {
-        type: "vector",
-        url: resolveOpenFreeMapSourceUrl(),
-        maxzoom: SOURCE_MAX_ZOOM,
-      },
-    },
+    glyphs: resolveOpenFreeMapGlyphsUrl(),
+    sources,
+    ...(includeTerrain3d
+      ? {
+          terrain: {
+            source: TERRAIN_3D_SOURCE_ID,
+            exaggeration: 1,
+          },
+        }
+      : {}),
     layers: [
       {
         id: "background",
@@ -317,14 +748,39 @@ export function generateMapStyle(
         paint: { "background-color": theme.map.land },
       },
 
+      // Optional stylized satellite land coloring replaces flat land/landcover/parks
+      // while sitting underneath hillshading, contours, water, roads, and routes.
+      ...(includeSatelliteLand
+        ? [
+            {
+              id: SATELLITE_LAYER_ID,
+              source: SATELLITE_SOURCE_ID,
+              type: "raster" as const,
+              layout: { visibility: "visible" as const },
+              paint: {
+                "raster-opacity": satelliteOpacity,
+                "raster-opacity-transition": { duration: 0 },
+                "raster-saturation": satelliteRasterSaturation,
+                "raster-resampling": "linear" as const,
+              },
+            },
+          ]
+        : []),
+
       // Landcover (forests, grass, farmland, etc.) drawn first so parks and
-      // water can paint over it where they overlap.
+      // water can paint over it where they overlap. Ignored when satellite
+      // land coloring is active so forest/rock detail remains unobstructed.
       {
         id: "landcover",
         source: SOURCE_ID,
         "source-layer": "landcover",
         type: "fill" as const,
-        layout: { visibility: includeLandcover ? ("visible" as const) : ("none" as const) },
+        layout: {
+          visibility:
+            includeLandcover && !includeSatelliteLand
+              ? ("visible" as const)
+              : ("none" as const),
+        },
         paint: {
           "fill-color": theme.map.landcover,
           "fill-opacity": 0.7,
@@ -338,9 +794,67 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "park",
         type: "fill" as const,
-        layout: { visibility: includeParks ? ("visible" as const) : ("none" as const) },
+        layout: {
+          visibility:
+            includeParks && !includeSatelliteLand
+              ? ("visible" as const)
+              : ("none" as const),
+        },
         paint: { "fill-color": theme.map.parks },
       },
+
+      // Optional terrain relief and topographic contours sit above landcover/parks
+      // and below water/roads so lakes stay clean and trail/road networks stay crisp.
+      ...(includeHillshade
+        ? [
+            {
+              id: HILLSHADE_LAYER_ID,
+              source: TERRAIN_DEM_SOURCE_ID,
+              type: "hillshade" as const,
+              layout: { visibility: "visible" as const },
+              paint: hillshadePaint as any,
+            },
+          ]
+        : []),
+
+      ...(includeContours
+        ? [
+            {
+              id: CONTOUR_MINOR_LAYER_ID,
+              source: TERRAIN_CONTOUR_SOURCE_ID,
+              "source-layer": "contours",
+              type: "line" as const,
+              filter: ["==", ["get", "level"], 0] as any,
+              layout: {
+                visibility: "visible" as const,
+                "line-cap": "round" as const,
+                "line-join": "round" as const,
+              },
+              paint: {
+                "line-color": contourColor,
+                "line-width": widthExpr(contourMinorWidthStops),
+                "line-opacity": Number((contourOpacity * 0.65).toFixed(3)),
+              },
+            },
+            {
+              id: CONTOUR_MAJOR_LAYER_ID,
+              source: TERRAIN_CONTOUR_SOURCE_ID,
+              "source-layer": "contours",
+              type: "line" as const,
+              filter: ["==", ["get", "level"], 1] as any,
+              layout: {
+                visibility: "visible" as const,
+                "line-cap": "round" as const,
+                "line-join": "round" as const,
+              },
+              paint: {
+                "line-color": contourColor,
+                "line-width": widthExpr(contourMajorWidthStops),
+                "line-opacity": Number(contourOpacity.toFixed(3)),
+              },
+            },
+          ]
+        : []),
 
       {
         id: "water",
@@ -441,10 +955,11 @@ export function generateMapStyle(
                 [12, 0],
               ])
             : 0,
+          ...(roadPathDasharray ? { "line-dasharray": roadPathDasharray } : {}),
         },
         layout: {
-          visibility: includeRoads ? ("visible" as const) : ("none" as const),
-          "line-cap": "round" as const,
+          visibility: includeRoadPath ? ("visible" as const) : ("none" as const),
+          "line-cap": roadPathLineCap,
           "line-join": "round" as const,
         },
       },
@@ -531,16 +1046,20 @@ export function generateMapStyle(
         paint: {
           "line-color": roadOutlineColor,
           "line-width": widthExpr(roadPathCasingStops),
-          "line-opacity": includeRoadOutline && includeRoadPath
-            ? opacityExpr([
-                [8, 0.62],
-                [12, 0.72],
-                [18, 0.85],
-              ])
-            : 0,
+          "line-opacity":
+            includeRoadOutline && includeRoadPath && roadPathStyle === "solid"
+              ? opacityExpr([
+                  [8, 0.62],
+                  [12, 0.72],
+                  [18, 0.85],
+                ])
+              : 0,
         },
         layout: {
-          visibility: includeRoads ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRoadPath && includeRoadOutline && roadPathStyle === "solid"
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },
@@ -629,10 +1148,11 @@ export function generateMapStyle(
                 [18, 0.95],
               ])
             : 0,
+          ...(roadPathDasharray ? { "line-dasharray": roadPathDasharray } : {}),
         },
         layout: {
-          visibility: includeRoads ? ("visible" as const) : ("none" as const),
-          "line-cap": "round" as const,
+          visibility: includeRoadPath ? ("visible" as const) : ("none" as const),
+          "line-cap": roadPathLineCap,
           "line-join": "round" as const,
         },
       },
@@ -718,6 +1238,414 @@ export function generateMapStyle(
           visibility: includeRoads ? ("visible" as const) : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
+        },
+      },
+
+      // Optional Political Boundaries (land borders only, theme-matched hierarchy):
+      // drawn above roads/water/terrain and below placename labels.
+      {
+        id: "boundary-city",
+        source: SOURCE_ID,
+        "source-layer": "boundary",
+        type: "line" as const,
+        filter: [
+          "all",
+          ["!=", ["get", "maritime"], 1],
+          ["match", ["get", "admin_level"], [7, 8], true, false],
+        ] as any,
+        paint: {
+          "line-color": politicalBoundaryColor,
+          "line-width": widthExpr(
+            scaledStops(
+              [
+                [7, 0.45],
+                [11, 0.8],
+                [15, 1.25],
+              ],
+              MAP_OVERZOOM_SCALE,
+            ),
+          ),
+          "line-opacity": 0.42,
+          "line-dasharray": [1.2, 2.2],
+        },
+        layout: {
+          visibility:
+            includePoliticalBoundaries && politicalBoundaryDetail >= 3
+              ? ("visible" as const)
+              : ("none" as const),
+          "line-cap": "round" as const,
+          "line-join": "round" as const,
+        },
+      },
+      {
+        id: "boundary-county",
+        source: SOURCE_ID,
+        "source-layer": "boundary",
+        type: "line" as const,
+        filter: [
+          "all",
+          ["!=", ["get", "maritime"], 1],
+          ["match", ["get", "admin_level"], [5, 6], true, false],
+        ] as any,
+        paint: {
+          "line-color": politicalBoundaryColor,
+          "line-width": widthExpr(
+            scaledStops(
+              [
+                [5, 0.5],
+                [9, 0.95],
+                [14, 1.45],
+              ],
+              MAP_OVERZOOM_SCALE,
+            ),
+          ),
+          "line-opacity": 0.56,
+          "line-dasharray": [2.8, 2.4],
+        },
+        layout: {
+          visibility:
+            includePoliticalBoundaries && politicalBoundariesCounty
+              ? ("visible" as const)
+              : ("none" as const),
+          "line-cap": "butt" as const,
+          "line-join": "round" as const,
+        },
+      },
+      {
+        id: "boundary-state",
+        source: SOURCE_ID,
+        "source-layer": "boundary",
+        type: "line" as const,
+        filter: [
+          "all",
+          ["!=", ["get", "maritime"], 1],
+          ["match", ["get", "admin_level"], [3, 4], true, false],
+        ] as any,
+        paint: {
+          "line-color": politicalBoundaryColor,
+          "line-width": widthExpr(
+            scaledStops(
+              [
+                [2, 0.7],
+                [6, 1.25],
+                [11, 1.85],
+                [15, 2.35],
+              ],
+              MAP_OVERZOOM_SCALE,
+            ),
+          ),
+          "line-opacity": 0.74,
+          "line-dasharray": [6, 3.2],
+        },
+        layout: {
+          visibility:
+            includePoliticalBoundaries && politicalBoundaryDetail >= 2
+              ? ("visible" as const)
+              : ("none" as const),
+          "line-cap": "butt" as const,
+          "line-join": "round" as const,
+        },
+      },
+      {
+        id: "boundary-country",
+        source: SOURCE_ID,
+        "source-layer": "boundary",
+        type: "line" as const,
+        filter: [
+          "all",
+          ["!=", ["get", "maritime"], 1],
+          ["==", ["get", "admin_level"], 2],
+        ] as any,
+        paint: {
+          "line-color": politicalBoundaryColor,
+          "line-width": widthExpr(
+            scaledStops(
+              [
+                [1, 1.0],
+                [5, 1.8],
+                [10, 2.55],
+                [15, 3.2],
+              ],
+              MAP_OVERZOOM_SCALE,
+            ),
+          ),
+          "line-opacity": 0.9,
+        },
+        layout: {
+          visibility:
+            includePoliticalBoundaries && politicalBoundaryDetail >= 1
+              ? ("visible" as const)
+              : ("none" as const),
+          "line-cap": "round" as const,
+          "line-join": "round" as const,
+        },
+      },
+
+      // Optional Placenames (natural features + political hierarchy) rendered
+      // above roads/water/terrain using the theme's text color and a contrasting halo.
+      {
+        id: "natural-label-water",
+        source: SOURCE_ID,
+        "source-layer": "water_name",
+        type: "symbol" as const,
+        filter: waterNameFilter,
+        layout: {
+          visibility:
+            includePlaceNames && placeNamesWater
+              ? ("visible" as const)
+              : ("none" as const),
+          "text-field": labelNameExpr,
+          "text-font": ["Noto Sans Italic"],
+          "text-size": scaledLabelSizeExpr([
+            [4, 9.5],
+            [10, 11.5],
+            [15, 13],
+          ]),
+          "text-letter-spacing": 0.06,
+          "text-max-width": 8,
+          "text-padding": 6,
+        },
+        paint: {
+          "text-color": placeLabelTextColor,
+          "text-opacity": 0.88,
+          "text-halo-color": placeLabelHaloColor,
+          "text-halo-width": 1.3 * labelSizeScale,
+          "text-halo-blur": 0.6,
+        },
+      },
+      {
+        id: "natural-label-park",
+        source: SOURCE_ID,
+        "source-layer": "park",
+        type: "symbol" as const,
+        filter: naturalRankFilter,
+        layout: {
+          visibility:
+            includePlaceNames && placeNamesParks
+              ? ("visible" as const)
+              : ("none" as const),
+          "text-field": labelNameExpr,
+          "text-font": ["Noto Sans Italic"],
+          "text-size": scaledLabelSizeExpr([
+            [6, 9.5],
+            [11, 11],
+            [15, 12.5],
+          ]),
+          "text-letter-spacing": 0.04,
+          "text-max-width": 9,
+          "text-padding": 6,
+        },
+        paint: {
+          "text-color": placeLabelTextColor,
+          "text-opacity": 0.88,
+          "text-halo-color": placeLabelHaloColor,
+          "text-halo-width": 1.3 * labelSizeScale,
+          "text-halo-blur": 0.6,
+        },
+      },
+      {
+        id: "natural-label-peak",
+        source: SOURCE_ID,
+        "source-layer": "mountain_peak",
+        type: "symbol" as const,
+        filter: naturalRankFilter,
+        layout: {
+          visibility:
+            includePlaceNames && placeNamesPeaks
+              ? ("visible" as const)
+              : ("none" as const),
+          "text-field": labelNameExpr,
+          "text-font": ["Noto Sans Regular"],
+          "text-size": scaledLabelSizeExpr([
+            [8, 9.5],
+            [12, 11],
+            [16, 12.5],
+          ]),
+          "text-letter-spacing": 0.03,
+          "text-max-width": 8,
+          "text-padding": 6,
+        },
+        paint: {
+          "text-color": placeLabelTextColor,
+          "text-opacity": 0.94,
+          "text-halo-color": placeLabelHaloColor,
+          "text-halo-width": 1.4 * labelSizeScale,
+          "text-halo-blur": 0.5,
+        },
+      },
+      {
+        id: "place-label-village",
+        source: SOURCE_ID,
+        "source-layer": "place",
+        type: "symbol" as const,
+        filter: [
+          "match",
+          ["get", "class"],
+          [
+            "village",
+            "hamlet",
+            "suburb",
+            "neighbourhood",
+            "quarter",
+            "isolated_dwelling",
+          ],
+          true,
+          false,
+        ] as any,
+        layout: {
+          visibility:
+            includePlaceNames && placeNamesPolitical && placeNameDetail >= 5
+              ? ("visible" as const)
+              : ("none" as const),
+          "text-field": labelNameExpr,
+          "text-font": ["Noto Sans Regular"],
+          "text-size": scaledLabelSizeExpr([
+            [9, 9],
+            [13, 10.5],
+            [16, 12],
+          ]),
+          "text-max-width": 8,
+          "text-padding": 5,
+        },
+        paint: {
+          "text-color": placeLabelTextColor,
+          "text-opacity": 0.9,
+          "text-halo-color": placeLabelHaloColor,
+          "text-halo-width": 1.3 * labelSizeScale,
+          "text-halo-blur": 0.5,
+        },
+      },
+      {
+        id: "place-label-town",
+        source: SOURCE_ID,
+        "source-layer": "place",
+        type: "symbol" as const,
+        filter: [
+          "match",
+          ["get", "class"],
+          ["town", "island"],
+          true,
+          false,
+        ] as any,
+        layout: {
+          visibility:
+            includePlaceNames && placeNamesPolitical && placeNameDetail >= 4
+              ? ("visible" as const)
+              : ("none" as const),
+          "text-field": labelNameExpr,
+          "text-font": ["Noto Sans Regular"],
+          "text-size": scaledLabelSizeExpr([
+            [7, 9.5],
+            [11, 11.5],
+            [15, 13.5],
+          ]),
+          "text-max-width": 8,
+          "text-padding": 6,
+        },
+        paint: {
+          "text-color": placeLabelTextColor,
+          "text-opacity": 0.94,
+          "text-halo-color": placeLabelHaloColor,
+          "text-halo-width": 1.4 * labelSizeScale,
+          "text-halo-blur": 0.5,
+        },
+      },
+      {
+        id: "place-label-city",
+        source: SOURCE_ID,
+        "source-layer": "place",
+        type: "symbol" as const,
+        filter: ["==", ["get", "class"], "city"] as any,
+        layout: {
+          visibility:
+            includePlaceNames && placeNamesPolitical && placeNameDetail >= 3
+              ? ("visible" as const)
+              : ("none" as const),
+          "text-field": labelNameExpr,
+          "text-font": ["Noto Sans Bold"],
+          "text-size": scaledLabelSizeExpr([
+            [4, 10],
+            [8, 13],
+            [13, 16],
+          ]),
+          "text-letter-spacing": 0.03,
+          "text-max-width": 8,
+          "text-padding": 6,
+        },
+        paint: {
+          "text-color": placeLabelTextColor,
+          "text-opacity": 0.96,
+          "text-halo-color": placeLabelHaloColor,
+          "text-halo-width": 1.5 * labelSizeScale,
+          "text-halo-blur": 0.5,
+        },
+      },
+      {
+        id: "place-label-state",
+        source: SOURCE_ID,
+        "source-layer": "place",
+        type: "symbol" as const,
+        filter: [
+          "match",
+          ["get", "class"],
+          ["state", "province"],
+          true,
+          false,
+        ] as any,
+        layout: {
+          visibility:
+            includePlaceNames && placeNamesPolitical && placeNameDetail >= 2
+              ? ("visible" as const)
+              : ("none" as const),
+          "text-field": labelNameExpr,
+          "text-font": ["Noto Sans Bold"],
+          "text-transform": "uppercase" as const,
+          "text-size": scaledLabelSizeExpr([
+            [3, 9.5],
+            [7, 12],
+            [11, 14],
+          ]),
+          "text-letter-spacing": 0.12,
+          "text-max-width": 9,
+          "text-padding": 8,
+        },
+        paint: {
+          "text-color": placeLabelTextColor,
+          "text-opacity": 0.92,
+          "text-halo-color": placeLabelHaloColor,
+          "text-halo-width": 1.5 * labelSizeScale,
+          "text-halo-blur": 0.6,
+        },
+      },
+      {
+        id: "place-label-country",
+        source: SOURCE_ID,
+        "source-layer": "place",
+        type: "symbol" as const,
+        filter: ["==", ["get", "class"], "country"] as any,
+        layout: {
+          visibility:
+            includePlaceNames && placeNamesPolitical && placeNameDetail >= 1
+              ? ("visible" as const)
+              : ("none" as const),
+          "text-field": labelNameExpr,
+          "text-font": ["Noto Sans Bold"],
+          "text-transform": "uppercase" as const,
+          "text-size": scaledLabelSizeExpr([
+            [2, 11],
+            [6, 14.5],
+            [10, 17.5],
+          ]),
+          "text-letter-spacing": 0.16,
+          "text-max-width": 10,
+          "text-padding": 10,
+        },
+        paint: {
+          "text-color": placeLabelTextColor,
+          "text-opacity": 0.96,
+          "text-halo-color": placeLabelHaloColor,
+          "text-halo-width": 1.6 * labelSizeScale,
+          "text-halo-blur": 0.6,
         },
       },
     ],

@@ -1,4 +1,13 @@
 import type { SearchResult } from "@/features/location/domain/types";
+import type {
+  ContourDensity,
+  HillshadeMethod,
+} from "@/features/map/infrastructure/terrainDem";
+import type {
+  SatelliteColorMode,
+  SatelliteImagerySource,
+} from "@/features/map/infrastructure/satelliteImagery";
+import type { RoadPathStyle } from "@/features/map/infrastructure/maplibreStyle";
 import { resolveDisplaySubtitle } from "@/features/location/domain/displaySubtitle";
 import type {
   MarkerDefaults,
@@ -12,6 +21,8 @@ import {
 import { createDefaultMarkerSettings } from "@/features/markers/infrastructure/helpers";
 import { featuredMarkerIcons } from "@/features/markers/infrastructure/iconRegistry";
 import { clamp } from "@/shared/geo/math";
+import { MAX_DISTANCE_METERS, MIN_DISTANCE_METERS } from "@/core/config";
+import { MAP_MAX_PITCH } from "@/features/map/infrastructure/constants";
 import type { Route, RouteDefaults } from "@/features/routes/domain/types";
 import {
   MAX_ROUTE_OPACITY,
@@ -79,11 +90,42 @@ export interface PosterForm {
   includeWater: boolean;
   includeParks: boolean;
   includeAeroway: boolean;
+  includePlaceNames: boolean;
+  placeNameDetail: string;
+  placeNamesPolitical: boolean;
+  placeNamesPeaks: boolean;
+  placeNamesParks: boolean;
+  placeNamesWater: boolean;
+  includePoliticalBoundaries: boolean;
+  politicalBoundaryDetail: string;
+  politicalBoundariesCounty: boolean;
   includeRail: boolean;
   includeRoads: boolean;
   includeRoadPath: boolean;
+  roadPathStyle: RoadPathStyle;
+  roadPathThickness: string;
   includeRoadMinorLow: boolean;
   includeRoadOutline: boolean;
+  includeTerrain3d: boolean;
+  includeHillshade: boolean;
+  terrainExaggeration: string;
+  hillshadeExaggeration: string;
+  hillshadeDirection: string;
+  hillshadeMethod: HillshadeMethod;
+  hillshadeShadowColor: string;
+  hillshadeHighlightColor: string;
+  includeContours: boolean;
+  contourDensity: ContourDensity;
+  contourOpacity: string;
+  contourColor: string;
+  includeSatelliteLand: boolean;
+  satelliteImagerySource: SatelliteImagerySource;
+  satelliteSeamlessColor: boolean;
+  satelliteColorMode: SatelliteColorMode;
+  satelliteOpacity: string;
+  satelliteSimplification: string;
+  satelliteColorBands: string;
+  satelliteSaturation: string;
   showMarkers: boolean;
   showCustomMarkers: boolean;
   showRoutes: boolean;
@@ -112,6 +154,7 @@ export interface PosterState {
   presetLoadSeq: number;
   themeDesignBaseline: ThemeDesignBaseline;
   targetBearing: number;
+  targetPitch: number;
   markers: MarkerItem[];
   customMarkerIcons: MarkerIconDefinition[];
   markerDefaults: MarkerDefaults;
@@ -132,6 +175,7 @@ export interface PosterState {
     city: boolean;
     country: boolean;
   };
+  restorePlaceNamesAfterTerrain3d: boolean;
 }
 
 /* ────── Actions ────── */
@@ -143,6 +187,7 @@ export type PosterAction =
       fields: Partial<PosterForm>;
       resetDisplayNameOverrides?: boolean;
       clearSelectedLocation?: boolean;
+      selectedLocation?: SearchResult | null;
     }
   | { type: "SET_THEME"; themeId: string }
   | {
@@ -240,7 +285,28 @@ export function posterReducer(
 ): PosterState {
   switch (action.type) {
     case "SET_FIELD": {
+      if (action.name === "includePlaceNames" && state.form.includeTerrain3d) {
+        return state;
+      }
+
       const nextForm = { ...state.form, [action.name]: action.value };
+      let nextRestorePlaceNames = state.restorePlaceNamesAfterTerrain3d;
+
+      if (action.name === "includeTerrain3d") {
+        const enabling3d = Boolean(action.value);
+        if (enabling3d) {
+          if (!state.form.includeTerrain3d) {
+            nextRestorePlaceNames = Boolean(state.form.includePlaceNames);
+          }
+          nextForm.includePlaceNames = false;
+        } else {
+          if (state.restorePlaceNamesAfterTerrain3d) {
+            nextForm.includePlaceNames = true;
+          }
+          nextRestorePlaceNames = false;
+        }
+      }
+
       const nextDisplayNameOverrides = { ...state.displayNameOverrides };
 
       if (action.name === "location" && typeof action.value === "string") {
@@ -264,6 +330,7 @@ export function posterReducer(
       return {
         ...state,
         form: nextForm,
+        restorePlaceNamesAfterTerrain3d: nextRestorePlaceNames,
         displayNameOverrides: nextDisplayNameOverrides,
         // Clear selected location when location/lat/lon field changes
         ...(["location", "latitude", "longitude"].includes(action.name)
@@ -277,15 +344,45 @@ export function posterReducer(
 
     case "SET_FORM_FIELDS": {
       const nextForm = { ...state.form, ...action.fields };
+      let nextRestorePlaceNames = state.restorePlaceNamesAfterTerrain3d;
+
+      if ("includeTerrain3d" in action.fields) {
+        const enabling3d = Boolean(action.fields.includeTerrain3d);
+        if (enabling3d) {
+          if (!state.form.includeTerrain3d) {
+            nextRestorePlaceNames = Boolean(
+              "includePlaceNames" in action.fields
+                ? action.fields.includePlaceNames
+                : state.form.includePlaceNames,
+            );
+          }
+          nextForm.includePlaceNames = false;
+        } else {
+          if (
+            !("includePlaceNames" in action.fields) &&
+            state.restorePlaceNamesAfterTerrain3d
+          ) {
+            nextForm.includePlaceNames = true;
+          }
+          nextRestorePlaceNames = false;
+        }
+      } else if (nextForm.includeTerrain3d) {
+        nextForm.includePlaceNames = false;
+      }
+
       const shouldSyncDisplayNames =
         "displayCity" in action.fields || "displayCountry" in action.fields;
       return {
         ...state,
         form: nextForm,
+        restorePlaceNamesAfterTerrain3d: nextRestorePlaceNames,
         displayNameOverrides: action.resetDisplayNameOverrides
           ? { city: false, country: false }
           : state.displayNameOverrides,
         ...(action.clearSelectedLocation ? { selectedLocation: null } : {}),
+        ...(action.selectedLocation !== undefined
+          ? { selectedLocation: action.selectedLocation }
+          : {}),
         ...(shouldSyncDisplayNames
           ? {
               themeDesignBaseline: {
@@ -354,11 +451,15 @@ export function posterReducer(
 
     case "RESET_ACTIVE_THEME_DESIGN": {
       const baseline = state.themeDesignBaseline;
+      const shouldPausePlaceNames =
+        Boolean(baseline.layers.includeTerrain3d) &&
+        Boolean(baseline.layers.includePlaceNames);
       const nextForm: PosterForm = {
         ...state.form,
         ...baseline.layers,
         ...baseline.typography,
         ...COLOR_ADJUST_DEFAULTS,
+        ...(shouldPausePlaceNames ? { includePlaceNames: false } : {}),
       };
       const nextRouteDefaults: RouteDefaults = {
         ...baseline.routeDefaults,
@@ -397,6 +498,7 @@ export function posterReducer(
       return {
         ...state,
         form: nextForm,
+        restorePlaceNamesAfterTerrain3d: shouldPausePlaceNames,
         customColors: {},
         routeDefaults: nextRouteDefaults,
         routes: nextRoutes,
@@ -546,6 +648,20 @@ export function posterReducer(
 
     case "SELECT_LOCATION": {
       const nextDisplayCountry = resolveDisplaySubtitle(action.location);
+      const suggestedDistance =
+        typeof action.location.suggestedDistanceMeters === "number" &&
+        Number.isFinite(action.location.suggestedDistanceMeters) &&
+        action.location.suggestedDistanceMeters > 0
+          ? String(
+              Math.round(
+                clamp(
+                  action.location.suggestedDistanceMeters,
+                  MIN_DISTANCE_METERS,
+                  MAX_DISTANCE_METERS,
+                ),
+              ),
+            )
+          : null;
       return {
         ...state,
         selectedLocation: action.location,
@@ -556,6 +672,7 @@ export function posterReducer(
           location: action.location.label,
           latitude: action.location.lat.toFixed(6),
           longitude: action.location.lon.toFixed(6),
+          ...(suggestedDistance ? { distance: suggestedDistance } : {}),
           displayCity: action.location.city,
           displayCountry: nextDisplayCountry,
           displayContinent: action.location.continent || "",
@@ -963,6 +1080,7 @@ export function posterReducer(
         guides: state.guides,
         showGuides: state.showGuides,
         bearing: state.targetBearing,
+        pitch: state.targetPitch,
       };
       const normalized = ensureDefaultPresetFirst(
         action.presets,
@@ -1107,9 +1225,17 @@ export function posterReducer(
         nextSavedThemes = [...state.savedThemes, snap.savedThemeFallback];
       }
 
+      const shouldPausePlaceNames =
+        Boolean(snap.form.includeTerrain3d) &&
+        Boolean(snap.form.includePlaceNames);
+      const appliedForm: PosterForm = shouldPausePlaceNames
+        ? { ...snap.form, includePlaceNames: false }
+        : snap.form;
+
       return {
         ...state,
-        form: snap.form,
+        form: appliedForm,
+        restorePlaceNamesAfterTerrain3d: shouldPausePlaceNames,
         customColors: snap.customColors,
         savedThemes: nextSavedThemes,
         displayNameOverrides: snap.displayNameOverrides,
@@ -1123,10 +1249,14 @@ export function posterReducer(
           typeof snap.bearing === "number" && Number.isFinite(snap.bearing)
             ? snap.bearing
             : 0,
+        targetPitch:
+          typeof snap.pitch === "number" && Number.isFinite(snap.pitch)
+            ? clamp(snap.pitch, 0, MAP_MAX_PITCH)
+            : 0,
         activePresetId: target.id,
         presetLoadSeq: state.presetLoadSeq + 1,
         themeDesignBaseline: captureThemeDesignBaseline(
-          snap.form,
+          appliedForm,
           snap.routes,
           snap.routeDefaults,
         ),

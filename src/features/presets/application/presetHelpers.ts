@@ -17,6 +17,8 @@ import {
 } from "@/features/layout/infrastructure/layoutRepository";
 import type { PresetSnapshot } from "../domain/types";
 import { cloneSnapshot } from "../infrastructure/presetsStorage";
+import { MAP_MAX_PITCH } from "@/features/map/infrastructure/constants";
+import { clamp } from "@/shared/geo/math";
 
 const PRESET_SWATCH_KEYS: ThemeColorKey[] = [
   "ui.text",
@@ -29,6 +31,7 @@ const PRESET_SWATCH_KEYS: ThemeColorKey[] = [
 export function captureSnapshotFromState(
   state: PosterState,
   bearing = 0,
+  pitch = 0,
 ): PresetSnapshot {
   const savedTheme = state.savedThemes.find((t) => t.id === state.form.theme);
 
@@ -43,6 +46,7 @@ export function captureSnapshotFromState(
     guides: state.guides,
     showGuides: state.showGuides,
     bearing: Number.isFinite(bearing) ? bearing : 0,
+    pitch: Number.isFinite(pitch) ? clamp(pitch, 0, MAP_MAX_PITCH) : 0,
     ...(savedTheme ? { savedThemeFallback: savedTheme } : {}),
   });
 }

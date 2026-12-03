@@ -41,7 +41,12 @@ import {
   DEFAULT_CITY,
   DEFAULT_COUNTRY,
 } from "@/core/config";
-import { ensureFont, reverseGeocodeCoordinates } from "@/core/services";
+import {
+  ensureFont,
+  geocodeLocation,
+  reverseGeocodeCoordinates,
+} from "@/core/services";
+import { resolveDisplaySubtitle } from "@/features/location/domain/displaySubtitle";
 import {
   createCustomLayoutOption,
   formatLayoutDimensions,
@@ -61,7 +66,16 @@ const CONTINENT_VIEW_ZOOM_LEVEL = 6;
 const DEFAULT_LOCATION_LABEL =
   "Hanover, Region Hannover, Lower Saxony, Germany";
 
-export default function PreviewPanel() {
+const DESKTOP_LEFT_PANEL_OCCUPIED_PX = 374; // 18px gap + 356px panel width
+const DESKTOP_SHIFT_RIGHT_EDGE_GAP_PX = 16;
+
+interface PreviewPanelProps {
+  desktopPanelOpen?: boolean;
+}
+
+export default function PreviewPanel({
+  desktopPanelOpen = false,
+}: PreviewPanelProps) {
   const {
     state,
     dispatch,
@@ -93,10 +107,13 @@ export default function PreviewPanel() {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
   const ghostCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const recenterSeqRef = useRef(0);
   const [isEditing, setIsEditing] = useState(false);
   const [mapBearing, setMapBearing] = useState(state.targetBearing);
   const [isRotationEnabled, setIsRotationEnabled] = useState(false);
+  const [isControlPressed, setIsControlPressed] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [desktopPanelShiftX, setDesktopPanelShiftX] = useState(0);
 
   useEffect(() => {
     setMapBearing(state.targetBearing);
@@ -186,6 +203,36 @@ export default function PreviewPanel() {
     setIsRotationEnabled(false);
   }, [isMarkerEditorActive]);
 
+  useEffect(() => {
+    if (!isEditing || !isRotationEnabled) {
+      setIsControlPressed(false);
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Control" || event.ctrlKey) {
+        setIsControlPressed(true);
+      }
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.key === "Control" || !event.ctrlKey) {
+        setIsControlPressed(false);
+      }
+    };
+    const handleWindowBlur = () => {
+      setIsControlPressed(false);
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", handleWindowBlur);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", handleWindowBlur);
+    };
+  }, [isEditing, isRotationEnabled]);
+
   const widthCm = Number(form.width) || DEFAULT_POSTER_WIDTH_CM;
   const heightCm = Number(form.height) || DEFAULT_POSTER_HEIGHT_CM;
   const aspect = widthCm / heightCm;
@@ -229,6 +276,55 @@ export default function PreviewPanel() {
     aspectKey: aspect,
   });
 
+  useEffect(() => {
+    const computeShift = () => {
+      if (!desktopPanelOpen || isMobileViewport) {
+        setDesktopPanelShiftX(0);
+        return;
+      }
+      const viewportEl = viewportRef.current;
+      const frameEl = frameRef.current;
+      if (!viewportEl || !frameEl) {
+        setDesktopPanelShiftX(0);
+        return;
+      }
+      const viewportWidth = viewportEl.clientWidth;
+      const frameWidth = frameEl.offsetWidth;
+      if (viewportWidth <= 0 || frameWidth <= 0) {
+        setDesktopPanelShiftX(0);
+        return;
+      }
+      const effectiveHalfWidth =
+        (frameWidth / 2) *
+        (isBleedPreviewActive ? 1 + 2 * bleedMetrics.bleedRatioX : 1);
+      const naturalMargin = viewportWidth / 2 - effectiveHalfWidth;
+      const maxRightShift = Math.max(
+        0,
+        naturalMargin - DESKTOP_SHIFT_RIGHT_EDGE_GAP_PX,
+      );
+      const idealCenterShift = DESKTOP_LEFT_PANEL_OCCUPIED_PX / 2;
+      setDesktopPanelShiftX(Math.round(Math.min(idealCenterShift, maxRightShift)));
+    };
+
+    computeShift();
+
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", computeShift);
+      return () => window.removeEventListener("resize", computeShift);
+    }
+
+    const observer = new ResizeObserver(computeShift);
+    if (viewportRef.current) observer.observe(viewportRef.current);
+    if (frameRef.current) observer.observe(frameRef.current);
+    return () => observer.disconnect();
+  }, [
+    desktopPanelOpen,
+    isMobileViewport,
+    isBleedPreviewActive,
+    bleedMetrics.bleedRatioX,
+    aspect,
+  ]);
+
   const handleStartEditing = useCallback(() => {
     resetViewZoom(false);
     setIsEditing(true);
@@ -247,9 +343,42 @@ export default function PreviewPanel() {
     setIsRotationEnabled(false);
   }, []);
 
-  const handleToggleRotation = useCallback(() => {
-    setIsRotationEnabled((prev) => !prev);
-  }, []);
+  const handleToggleRotation = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      if (isRotationEnabled && (event.ctrlKey || isControlPressed)) {
+        const map = mapRef.current;
+        if (map) {
+          map.easeTo({
+            bearing: 0,
+            pitch: 0,
+            duration: MAP_BUTTON_ZOOM_DURATION_MS,
+          });
+        }
+        setMapBearing(0);
+        return;
+      }
+      setIsRotationEnabled((prev) => !prev);
+    },
+    [isControlPressed, isRotationEnabled, mapRef],
+  );
+
+  const handleRotationContextMenu = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      if (isRotationEnabled && (event.ctrlKey || isControlPressed)) {
+        event.preventDefault();
+        const map = mapRef.current;
+        if (map) {
+          map.easeTo({
+            bearing: 0,
+            pitch: 0,
+            duration: MAP_BUTTON_ZOOM_DURATION_MS,
+          });
+        }
+        setMapBearing(0);
+      }
+    },
+    [isControlPressed, isRotationEnabled, mapRef],
+  );
 
   const handleZoomIn = useCallback(() => {
     const map = mapRef.current;
@@ -321,67 +450,8 @@ export default function PreviewPanel() {
   const handleRecenter = useCallback(() => {
     const map = mapRef.current;
     if (!map) return;
-    const defaultPresetForm = state.presets.find(
-      (p) => p.id === DEFAULT_PRESET_ID,
-    )?.snapshot.form;
-    const defaultPresetLat = Number(defaultPresetForm?.latitude);
-    const defaultPresetLon = Number(defaultPresetForm?.longitude);
-    const hasDefaultPresetTarget =
-      defaultPresetForm &&
-      Number.isFinite(defaultPresetLat) &&
-      Number.isFinite(defaultPresetLon);
 
-    const target = selectedLocation ||
-      userLocation ||
-      (hasDefaultPresetTarget
-        ? {
-            id: "default-preset",
-            label: defaultPresetForm.location || DEFAULT_LOCATION_LABEL,
-            city: defaultPresetForm.displayCity,
-            country: defaultPresetForm.displayCountry,
-            continent: defaultPresetForm.displayContinent || "Europe",
-            lat: defaultPresetLat,
-            lon: defaultPresetLon,
-          }
-        : {
-            id: "fallback:hanover",
-            label: DEFAULT_LOCATION_LABEL,
-            city: DEFAULT_CITY,
-            country: DEFAULT_COUNTRY,
-            continent: "Europe",
-            lat: DEFAULT_LAT,
-            lon: DEFAULT_LON,
-          });
-    const applyTarget = (
-      city: string,
-      country: string,
-      continent: string,
-      label: string,
-      includeCoordinates = true,
-    ) => {
-      dispatch({
-        type: "SET_FORM_FIELDS",
-        resetDisplayNameOverrides: true,
-        fields: {
-          ...(includeCoordinates
-            ? {
-                location: label,
-                latitude: target.lat.toFixed(6),
-                longitude: target.lon.toFixed(6),
-                distance: String(DEFAULT_DISTANCE_METERS),
-              }
-            : { location: label }),
-          displayCity: city,
-          displayCountry: country,
-          displayContinent: continent,
-        },
-      });
-    };
-
-    const city = String(target.city ?? "").trim();
-    const country = String(target.country ?? "").trim();
-    const continent = String(target.continent ?? "").trim();
-    const label = String(target.label ?? "").trim() || DEFAULT_LOCATION_LABEL;
+    const seq = ++recenterSeqRef.current;
     map.stop();
     map.jumpTo({
       bearing: 0,
@@ -389,35 +459,206 @@ export default function PreviewPanel() {
     });
     setMapBearing(0);
 
-    if (city && country) {
-      // All display names known — single dispatch with coordinates + correct names.
-      applyTarget(city, country, continent || "Europe", label, true);
-      return;
-    }
+    const activePresetForm = state.activePresetId
+      ? state.presets.find((p) => p.id === state.activePresetId)?.snapshot.form
+      : undefined;
+    const defaultPresetForm = state.presets.find(
+      (p) => p.id === DEFAULT_PRESET_ID,
+    )?.snapshot.form;
 
-    // Coordinates known but names aren't — set coordinates with fallback names
-    // immediately, then overwrite names once reverse-geocoding resolves.
-    applyTarget(DEFAULT_CITY, DEFAULT_COUNTRY, "Europe", label, true);
+    const locationQuery = form.location.trim();
 
-    void reverseGeocodeCoordinates(target.lat, target.lon)
-      .then((resolved) => {
-        dispatch({ type: "SET_USER_LOCATION", location: resolved });
+    const applyFallbackTarget = () => {
+      const activeLat = Number(activePresetForm?.latitude);
+      const activeLon = Number(activePresetForm?.longitude);
+      const hasActivePresetTarget =
+        activePresetForm &&
+        Number.isFinite(activeLat) &&
+        Number.isFinite(activeLon);
+
+      const defaultPresetLat = Number(defaultPresetForm?.latitude);
+      const defaultPresetLon = Number(defaultPresetForm?.longitude);
+      const hasDefaultPresetTarget =
+        defaultPresetForm &&
+        Number.isFinite(defaultPresetLat) &&
+        Number.isFinite(defaultPresetLon);
+
+      const target =
+        selectedLocation ||
+        (hasActivePresetTarget
+          ? {
+              id: "active-preset",
+              label: activePresetForm.location || DEFAULT_LOCATION_LABEL,
+              city: activePresetForm.displayCity,
+              country: activePresetForm.displayCountry,
+              continent: activePresetForm.displayContinent || "Europe",
+              lat: activeLat,
+              lon: activeLon,
+            }
+          : null) ||
+        userLocation ||
+        (hasDefaultPresetTarget
+          ? {
+              id: "default-preset",
+              label: defaultPresetForm.location || DEFAULT_LOCATION_LABEL,
+              city: defaultPresetForm.displayCity,
+              country: defaultPresetForm.displayCountry,
+              continent: defaultPresetForm.displayContinent || "Europe",
+              lat: defaultPresetLat,
+              lon: defaultPresetLon,
+            }
+          : {
+              id: "fallback:hanover",
+              label: DEFAULT_LOCATION_LABEL,
+              city: DEFAULT_CITY,
+              country: DEFAULT_COUNTRY,
+              continent: "Europe",
+              lat: DEFAULT_LAT,
+              lon: DEFAULT_LON,
+            });
+
+      const city = String(target.city ?? "").trim();
+      const country = String(target.country ?? "").trim();
+      const continent = String(target.continent ?? "").trim();
+      const label = String(target.label ?? "").trim() || DEFAULT_LOCATION_LABEL;
+
+      const applyTarget = (
+        nextCity: string,
+        nextCountry: string,
+        nextContinent: string,
+        nextLabel: string,
+      ) => {
         dispatch({
           type: "SET_FORM_FIELDS",
           resetDisplayNameOverrides: true,
+          selectedLocation: {
+            id: target.id,
+            label: nextLabel,
+            city: nextCity,
+            country: nextCountry,
+            continent: nextContinent,
+            lat: target.lat,
+            lon: target.lon,
+          },
           fields: {
-            displayCity: String(resolved.city ?? "").trim() || DEFAULT_CITY,
-            displayCountry:
-              String(resolved.country ?? "").trim() || DEFAULT_COUNTRY,
-            displayContinent:
-              String(resolved.continent ?? "").trim() || "Europe",
+            location: nextLabel,
+            latitude: target.lat.toFixed(6),
+            longitude: target.lon.toFixed(6),
+            distance: String(DEFAULT_DISTANCE_METERS),
+            displayCity: nextCity,
+            displayCountry: nextCountry,
+            displayContinent: nextContinent,
           },
         });
+      };
+
+      if (city && country) {
+        applyTarget(city, country, continent || "Europe", label);
+        return;
+      }
+
+      applyTarget(DEFAULT_CITY, DEFAULT_COUNTRY, "Europe", label);
+
+      void reverseGeocodeCoordinates(target.lat, target.lon)
+        .then((resolved) => {
+          if (seq !== recenterSeqRef.current) return;
+          dispatch({ type: "SET_USER_LOCATION", location: resolved });
+          dispatch({
+            type: "SET_FORM_FIELDS",
+            resetDisplayNameOverrides: true,
+            fields: {
+              displayCity: String(resolved.city ?? "").trim() || DEFAULT_CITY,
+              displayCountry:
+                String(resolved.country ?? "").trim() || DEFAULT_COUNTRY,
+              displayContinent:
+                String(resolved.continent ?? "").trim() || "Europe",
+            },
+          });
+        })
+        .catch(() => {
+          // fallback names already applied above — nothing more to do.
+        });
+    };
+
+    if (!locationQuery) {
+      applyFallbackTarget();
+      return;
+    }
+
+    const applyResolvedForLocationField = (resolved: {
+      id: string;
+      label: string;
+      city: string;
+      country: string;
+      state?: string;
+      continent?: string;
+      lat: number;
+      lon: number;
+    }) => {
+      const resolvedSubtitle = resolveDisplaySubtitle(resolved);
+      const keepExistingDisplayNames = Boolean(
+        form.displayCity.trim() && form.displayCountry.trim(),
+      );
+      dispatch({
+        type: "SET_FORM_FIELDS",
+        selectedLocation: {
+          ...resolved,
+          label: locationQuery,
+        },
+        fields: {
+          latitude: resolved.lat.toFixed(6),
+          longitude: resolved.lon.toFixed(6),
+          distance: String(DEFAULT_DISTANCE_METERS),
+          ...(keepExistingDisplayNames
+            ? {}
+            : {
+                displayCity:
+                  form.displayCity.trim() ||
+                  String(resolved.city ?? "").trim() ||
+                  DEFAULT_CITY,
+                displayCountry:
+                  form.displayCountry.trim() ||
+                  resolvedSubtitle ||
+                  DEFAULT_COUNTRY,
+                displayContinent:
+                  form.displayContinent.trim() ||
+                  String(resolved.continent ?? "").trim() ||
+                  "Europe",
+              }),
+        },
+      });
+    };
+
+    if (
+      selectedLocation &&
+      selectedLocation.label.trim().toLowerCase() ===
+        locationQuery.toLowerCase()
+    ) {
+      applyResolvedForLocationField(selectedLocation);
+      return;
+    }
+
+    void geocodeLocation(locationQuery)
+      .then((resolved) => {
+        if (seq !== recenterSeqRef.current) return;
+        applyResolvedForLocationField(resolved);
       })
       .catch(() => {
-        // fallback names already applied above — nothing more to do.
+        if (seq !== recenterSeqRef.current) return;
+        applyFallbackTarget();
       });
-  }, [mapRef, selectedLocation, userLocation, state.presets, dispatch]);
+  }, [
+    mapRef,
+    form.location,
+    form.displayCity,
+    form.displayCountry,
+    form.displayContinent,
+    selectedLocation,
+    userLocation,
+    state.activePresetId,
+    state.presets,
+    dispatch,
+  ]);
 
   const guideMode: GuideDisplayMode =
     !state.showGuides && !state.showCenterGuides
@@ -478,6 +719,11 @@ export default function PreviewPanel() {
         className={`poster-viewport${
           !isEditing && isViewZoomed ? " is-view-zoomed" : ""
         }${isViewPanning ? " is-view-panning" : ""}`}
+        style={
+          {
+            "--desktop-panel-shift-x": `${desktopPanelShiftX}px`,
+          } as CSSProperties
+        }
       >
         {/* Desktop ghost layer: canvas clone of the main map at reduced opacity */}
         <div className="poster-ghost-layer" aria-hidden="true">
@@ -546,6 +792,7 @@ export default function PreviewPanel() {
                 center={mapCenter}
                 zoom={mapZoom}
                 bearing={state.targetBearing}
+                pitch={state.targetPitch}
                 presetLoadSeq={state.presetLoadSeq}
                 mapRef={mapRef}
                 interactive={isEditing && !isMarkerEditorActive}
@@ -672,17 +919,22 @@ export default function PreviewPanel() {
                         type="button"
                         className={`map-control-btn${isRotationEnabled ? " is-active" : ""}`}
                         onClick={handleToggleRotation}
+                        onContextMenu={handleRotationContextMenu}
                         title={
-                          isRotationEnabled
-                            ? "Disable rotation"
-                            : "Enable rotation"
+                          isRotationEnabled && isControlPressed
+                            ? "Reset rotation and tilt to 0°"
+                            : isRotationEnabled
+                              ? "Disable rotation (hold Ctrl to reset rotation and tilt)"
+                              : "Enable rotation"
                         }
                       >
                         <RotateIcon />
                         <span>
-                          {isRotationEnabled
-                            ? "Disable Rotation"
-                            : "Enable Rotation"}
+                          {isRotationEnabled && isControlPressed
+                            ? "Reset Rotation"
+                            : isRotationEnabled
+                              ? "Disable Rotation"
+                              : "Enable Rotation"}
                         </span>
                       </button>
                     </>
@@ -703,17 +955,22 @@ export default function PreviewPanel() {
                       type="button"
                       className={`map-control-btn${isRotationEnabled ? " is-active" : ""}`}
                       onClick={handleToggleRotation}
+                      onContextMenu={handleRotationContextMenu}
                       title={
-                        isRotationEnabled
-                          ? "Disable rotation"
-                          : "Enable rotation"
+                        isRotationEnabled && isControlPressed
+                          ? "Reset rotation and tilt to 0°"
+                          : isRotationEnabled
+                            ? "Disable rotation (hold Ctrl to reset rotation and tilt)"
+                            : "Enable rotation"
                       }
                     >
                       <RotateIcon />
                       <span>
-                        {isRotationEnabled
-                          ? "Disable Rotation"
-                          : "Enable Rotation"}
+                        {isRotationEnabled && isControlPressed
+                          ? "Reset Rotation"
+                          : isRotationEnabled
+                            ? "Disable Rotation"
+                            : "Enable Rotation"}
                       </span>
                     </button>
                   </div>

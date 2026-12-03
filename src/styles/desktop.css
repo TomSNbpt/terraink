@@ -511,9 +511,16 @@
     border: 1px solid rgba(146, 176, 200, 0.18);
     border-radius: 10px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-    max-height: 240px;
+    max-height: 290px;
     overflow-y: auto;
     z-index: 12;
+  }
+
+  .dsk-loc-bar .location-research-trigger-row {
+    bottom: 0;
+    margin: 4px -4px -4px;
+    padding: 5px 4px 4px;
+    background: rgba(10, 20, 30, 0.97);
   }
 
   .dsk-loc-bar .location-suggestion {
@@ -537,6 +544,22 @@
     font-family: "Spline Sans Mono", monospace;
     font-size: 0.72rem;
     color: rgba(156, 195, 218, 0.5);
+  }
+
+  .dsk-loc-bar .location-suggestion-status--research {
+    color: #8fd0f5;
+  }
+
+  .dsk-loc-bar .location-suggestion-status--error {
+    color: #ffbda8;
+  }
+
+  .dsk-loc-bar .dsk-loc-route-card {
+    margin: 6px 0 0;
+    background: rgba(14, 27, 40, 0.94);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
   }
 
   /* Lat/Lon coordinate fields — hidden by default, shown when .show-coords */
@@ -757,6 +780,9 @@
     margin-top: var(--poster-frame-margin-top);
     margin-bottom: var(--poster-frame-margin-bottom);
     overflow: visible;
+    transform: translate3d(var(--desktop-panel-shift-x, 0px), 0, 0);
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
   }
 
   .app-shell > .preview-panel .poster-zoom-surface {
@@ -900,6 +926,11 @@
     letter-spacing: 0.06em;
     pointer-events: none;
     user-select: none;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .app-shell[data-desktop-panel-open="true"] .desktop-layout-label {
+    transform: translate3d(374px, 0, 0);
   }
 
   /* ── Hide mobile-only elements on desktop ── */

@@ -170,6 +170,7 @@ export default function AppShell() {
       className="app-shell"
       data-mobile-tab={mobileTab}
       data-desktop-tab={desktopTab}
+      data-desktop-panel-open={desktopPanelOpen ? "true" : "false"}
     >
       <InstallPrompt />
 
@@ -226,7 +227,7 @@ export default function AppShell() {
         </div>
       </div>
 
-      <PreviewPanel />
+      <PreviewPanel desktopPanelOpen={desktopPanelOpen} />
 
       {mobileDrawerOpen ? (
         <SettingsDrawer

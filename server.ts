@@ -14,6 +14,11 @@ import {
   shouldRunBrandResearch,
   type BrandResearchResult,
 } from "./server/brandResearch.ts";
+import {
+  researchLocationsWithGemini,
+  researchRoutePayloadWithGemini,
+  type ResearchedLocationBounds,
+} from "./server/locationResearch.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -977,6 +982,378 @@ async function startServer() {
       }
     },
   );
+
+  const ALLOWED_OPENFREEMAP_FONTS = new Set([
+    "Noto Sans Regular",
+    "Noto Sans Bold",
+    "Noto Sans Italic",
+  ]);
+  const OPENFREEMAP_FONT_RANGE_RE = /^(\d{1,5})-(\d{1,5})\.pbf$/;
+
+  app.get(
+    "/api/openfreemap/fonts/:fontstack/:rangeFile",
+    async (req: Request, res: Response) => {
+      const fontstack = String(req.params.fontstack ?? "").trim();
+      const rangeFile = String(req.params.rangeFile ?? "").trim();
+      const rangeMatch = OPENFREEMAP_FONT_RANGE_RE.exec(rangeFile);
+
+      if (!ALLOWED_OPENFREEMAP_FONTS.has(fontstack) || !rangeMatch) {
+        res.status(400).send("Invalid font request");
+        return;
+      }
+
+      const rangeStart = Number(rangeMatch[1]);
+      const rangeEnd = Number(rangeMatch[2]);
+      if (rangeStart > rangeEnd || rangeEnd > 65535) {
+        res.status(400).send("Invalid font glyph range");
+        return;
+      }
+
+      const upstreamUrl = `https://tiles.openfreemap.org/fonts/${encodeURIComponent(fontstack)}/${rangeStart}-${rangeEnd}.pbf`;
+      try {
+        const upstream = await fetchUpstreamWithRetry(upstreamUrl, 2, 10_000);
+        if (upstream.status === 404) {
+          res.setHeader("Cache-Control", "public, max-age=86400");
+          res.status(404).end();
+          return;
+        }
+        if (!upstream.ok) {
+          res.status(upstream.status).end();
+          return;
+        }
+        const buffer = Buffer.from(await upstream.arrayBuffer());
+        res.setHeader("Content-Type", "application/x-protobuf");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "public, max-age=604800, immutable");
+        res.status(200).send(buffer);
+      } catch (error) {
+        console.warn(
+          `[openfreemap-fonts] Font fetch failed (${fontstack}/${rangeFile}):`,
+          error,
+        );
+        res.status(502).end();
+      }
+    },
+  );
+
+  app.get(
+    "/api/elevation/terrarium/:z/:x/:yFile",
+    async (req: Request, res: Response) => {
+      const z = String(req.params.z ?? "");
+      const x = String(req.params.x ?? "");
+      const yFile = String(req.params.yFile ?? "");
+      const y = yFile.endsWith(".png") ? yFile.slice(0, -4) : "";
+
+      const zNum = Number(z);
+      const xNum = Number(x);
+      const yNum = Number(y);
+      const maxCoord = zNum >= 0 && zNum <= 15 ? 1 << zNum : 0;
+
+      if (
+        !OPENFREEMAP_TILE_INT_RE.test(z) ||
+        !OPENFREEMAP_TILE_INT_RE.test(x) ||
+        !OPENFREEMAP_TILE_INT_RE.test(y) ||
+        zNum < 0 ||
+        zNum > 15 ||
+        xNum < 0 ||
+        xNum >= maxCoord ||
+        yNum < 0 ||
+        yNum >= maxCoord
+      ) {
+        res.status(400).send("Invalid elevation tile coordinates");
+        return;
+      }
+
+      const upstreamUrl = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+      try {
+        const upstream = await fetchUpstreamWithRetry(upstreamUrl, 2, 10_000);
+        if (upstream.status === 404 || upstream.status === 403) {
+          res.setHeader("Cache-Control", "public, max-age=86400");
+          res.status(404).end();
+          return;
+        }
+        if (!upstream.ok) {
+          res.status(upstream.status).end();
+          return;
+        }
+        const buffer = Buffer.from(await upstream.arrayBuffer());
+        res.setHeader("Content-Type", "image/png");
+        res.setHeader("Cache-Control", "public, max-age=604800, immutable");
+        res.status(200).send(buffer);
+      } catch (error) {
+        console.warn(`[elevation] Tile fetch failed (${z}/${x}/${y}):`, error);
+        res.status(502).end();
+      }
+    },
+  );
+
+  app.get(
+    "/api/satellite/imagery/:z/:x/:yFile",
+    async (req: Request, res: Response) => {
+      const z = String(req.params.z ?? "");
+      const x = String(req.params.x ?? "");
+      const yFile = String(req.params.yFile ?? "");
+      const y = yFile.endsWith(".jpg") ? yFile.slice(0, -4) : "";
+
+      const zNum = Number(z);
+      const xNum = Number(x);
+      const yNum = Number(y);
+      const maxCoord = zNum >= 0 && zNum <= 18 ? 1 << zNum : 0;
+
+      if (
+        !OPENFREEMAP_TILE_INT_RE.test(z) ||
+        !OPENFREEMAP_TILE_INT_RE.test(x) ||
+        !OPENFREEMAP_TILE_INT_RE.test(y) ||
+        zNum < 0 ||
+        zNum > 18 ||
+        xNum < 0 ||
+        xNum >= maxCoord ||
+        yNum < 0 ||
+        yNum >= maxCoord
+      ) {
+        res.status(400).send("Invalid satellite tile coordinates");
+        return;
+      }
+
+      // Esri World Imagery uses {z}/{y}/{x} order.
+      const upstreamUrl = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zNum}/${yNum}/${xNum}`;
+      try {
+        const upstream = await fetchUpstreamWithRetry(upstreamUrl, 2, 10_000);
+        if (upstream.status === 404 || upstream.status === 403) {
+          res.setHeader("Cache-Control", "public, max-age=86400");
+          res.status(404).end();
+          return;
+        }
+        if (!upstream.ok) {
+          res.status(upstream.status).end();
+          return;
+        }
+        const upstreamContentType = String(
+          upstream.headers.get("content-type") ?? "",
+        ).toLowerCase();
+        if (!upstreamContentType.startsWith("image/")) {
+          res.status(502).end();
+          return;
+        }
+        const safeContentType = upstreamContentType.includes("png")
+          ? "image/png"
+          : "image/jpeg";
+        const buffer = Buffer.from(await upstream.arrayBuffer());
+        res.setHeader("Content-Type", safeContentType);
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "public, max-age=604800, immutable");
+        res.status(200).send(buffer);
+      } catch (error) {
+        console.warn(`[satellite] Tile fetch failed (${z}/${x}/${y}):`, error);
+        res.status(502).end();
+      }
+    },
+  );
+
+  app.get(
+    "/api/satellite/cloudless/:z/:x/:yFile",
+    async (req: Request, res: Response) => {
+      const z = String(req.params.z ?? "");
+      const x = String(req.params.x ?? "");
+      const yFile = String(req.params.yFile ?? "");
+      const y = yFile.endsWith(".jpg") ? yFile.slice(0, -4) : "";
+
+      const zNum = Number(z);
+      const xNum = Number(x);
+      const yNum = Number(y);
+      const maxCoord = zNum >= 0 && zNum <= 14 ? 1 << zNum : 0;
+
+      if (
+        !OPENFREEMAP_TILE_INT_RE.test(z) ||
+        !OPENFREEMAP_TILE_INT_RE.test(x) ||
+        !OPENFREEMAP_TILE_INT_RE.test(y) ||
+        zNum < 0 ||
+        zNum > 14 ||
+        xNum < 0 ||
+        xNum >= maxCoord ||
+        yNum < 0 ||
+        yNum >= maxCoord
+      ) {
+        res.status(400).send("Invalid cloudless satellite tile coordinates");
+        return;
+      }
+
+      // EOX Sentinel-2 Cloudless 2025 WMTS uses GoogleMapsCompatible {z}/{y}/{x}.jpg order.
+      const upstreamUrl = `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/GoogleMapsCompatible/${zNum}/${yNum}/${xNum}.jpg`;
+      try {
+        const upstream = await fetchUpstreamWithRetry(upstreamUrl, 2, 10_000);
+        if (upstream.status === 404 || upstream.status === 403) {
+          res.setHeader("Cache-Control", "public, max-age=86400");
+          res.status(404).end();
+          return;
+        }
+        if (!upstream.ok) {
+          res.status(upstream.status).end();
+          return;
+        }
+        const upstreamContentType = String(
+          upstream.headers.get("content-type") ?? "",
+        ).toLowerCase();
+        if (!upstreamContentType.startsWith("image/")) {
+          res.status(502).end();
+          return;
+        }
+        const safeContentType = upstreamContentType.includes("png")
+          ? "image/png"
+          : "image/jpeg";
+        const buffer = Buffer.from(await upstream.arrayBuffer());
+        res.setHeader("Content-Type", safeContentType);
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "public, max-age=604800, immutable");
+        res.status(200).send(buffer);
+      } catch (error) {
+        console.warn(
+          `[satellite-cloudless] Tile fetch failed (${z}/${x}/${y}):`,
+          error,
+        );
+        res.status(502).end();
+      }
+    },
+  );
+
+  app.post("/api/location/research", async (req: Request, res: Response) => {
+    const ai = createGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          "Location research requires GEMINI_API_KEY in Settings > Secrets.",
+      });
+      return;
+    }
+
+    const rawQuery =
+      typeof (req.body as { query?: unknown })?.query === "string"
+        ? (req.body as { query: string }).query.trim()
+        : "";
+
+    if (rawQuery.length < 2 || rawQuery.length > 160) {
+      res
+        .status(400)
+        .json({ error: "Query must be between 2 and 160 characters." });
+      return;
+    }
+
+    try {
+      const results = await researchLocationsWithGemini(ai, rawQuery);
+      res.json({ results });
+    } catch (error) {
+      const formatted = formatApiError(error);
+      console.warn(
+        `[location-research] Failed (${formatted.status}): ${formatted.summary}`,
+      );
+      res.status(formatted.status).json({
+        error: formatted.message,
+        retryable: formatted.retryable,
+      });
+    }
+  });
+
+  app.post("/api/location/route", async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as {
+      label?: unknown;
+      osmRelationSearch?: unknown;
+      activityType?: unknown;
+      bounds?: unknown;
+    };
+
+    const label =
+      typeof body.label === "string" ? body.label.trim().slice(0, 100) : "";
+    if (label.length < 2) {
+      res.status(400).json({ error: "A trail or route name is required." });
+      return;
+    }
+
+    const osmRelationSearch =
+      typeof body.osmRelationSearch === "string"
+        ? body.osmRelationSearch.trim().slice(0, 100)
+        : undefined;
+    const activityType: "trail" | "road" =
+      body.activityType === "road" ? "road" : "trail";
+
+    let bounds: ResearchedLocationBounds | undefined;
+    if (body.bounds && typeof body.bounds === "object") {
+      const b = body.bounds as Record<string, unknown>;
+      const south = Number(b.south);
+      const west = Number(b.west);
+      const north = Number(b.north);
+      const east = Number(b.east);
+      if (
+        Number.isFinite(south) &&
+        Number.isFinite(west) &&
+        Number.isFinite(north) &&
+        Number.isFinite(east) &&
+        south >= -85 &&
+        north <= 85 &&
+        west >= -180 &&
+        east <= 180 &&
+        south < north &&
+        west < east
+      ) {
+        bounds = { south, west, north, east };
+      }
+    }
+
+    try {
+      // Fast path: if we already have an OSM relation name within Overpass's 8-deg bbox limit,
+      // try resolving the exact official OSM geometry first without waiting on Gemini.
+      let routeOverlay: ResolvedRouteOverlay | null = null;
+      if (
+        osmRelationSearch &&
+        bounds &&
+        bounds.north - bounds.south <= 8 &&
+        bounds.east - bounds.west <= 8
+      ) {
+        routeOverlay = await resolveRouteRequest({
+          label,
+          activityType,
+          osmRelationSearch,
+          bbox: bounds,
+        });
+      }
+
+      if (!routeOverlay) {
+        const ai = createGeminiClient();
+        if (!ai) {
+          res.status(503).json({
+            error:
+              "Route lookup requires GEMINI_API_KEY in Settings > Secrets.",
+          });
+          return;
+        }
+        const researchedPayload = await researchRoutePayloadWithGemini(ai, {
+          label,
+          osmRelationSearch,
+          activityType,
+          bounds,
+        });
+        if (researchedPayload) {
+          routeOverlay = await resolveRouteRequest(researchedPayload);
+        }
+      }
+
+      if (!routeOverlay) {
+        res.status(404).json({
+          error: `Could not resolve a trail route for "${label}". You can also upload a .gpx file in the Routes panel.`,
+        });
+        return;
+      }
+
+      res.json({ routeOverlay });
+    } catch (error) {
+      const formatted = formatApiError(error);
+      console.warn(
+        `[location-route] Failed (${formatted.status}): ${formatted.summary}`,
+      );
+      res.status(formatted.status).json({
+        error: formatted.message,
+      });
+    }
+  });
 
   app.post("/api/theme-designer/chat", async (req: Request, res: Response) => {
     const ai = createGeminiClient();

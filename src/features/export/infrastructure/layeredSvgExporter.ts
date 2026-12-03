@@ -1,5 +1,6 @@
 import maplibregl from "maplibre-gl";
 import { transformMapRequest } from "@/features/map/infrastructure/maplibreStyle";
+import { MAP_MAX_PITCH } from "@/features/map/infrastructure/constants";
 import type { Map as MaplibreMap } from "maplibre-gl";
 import type {
   MarkerIconDefinition,
@@ -122,6 +123,7 @@ export async function createLayeredSvgBlobFromMap({
     center: [mapCenter.lng, mapCenter.lat],
     zoom,
     pitch,
+    maxPitch: MAP_MAX_PITCH,
     bearing,
     interactive: false,
     attributionControl: false,

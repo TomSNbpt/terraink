@@ -2,6 +2,7 @@ import type { SearchResult } from "../domain/types";
 import type { PosterForm } from "@/features/poster/application/posterReducer";
 import { useRecentLocations } from "../application/useRecentLocations";
 import LocationSuggestionsDropdown from "./LocationSuggestionsDropdown";
+import ResearchedRouteCard from "./ResearchedRouteCard";
 import {
   PLACEHOLDER_LOCATION_SEARCH,
   PLACEHOLDER_EXAMPLE_LATITUDE,
@@ -11,34 +12,44 @@ import { MyLocationIcon } from "@/shared/ui/Icons";
 
 interface LocationSectionProps {
   form: PosterForm;
+  selectedLocation?: SearchResult | null;
   onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onLocationFocus: () => void;
   onLocationBlur: () => void;
   searchNow: (query: string) => Promise<void>;
+  researchNow?: (query: string) => Promise<void>;
   isLocationFocused: boolean;
   locationSuggestions: SearchResult[];
   isLocationSearching: boolean;
+  isResearching?: boolean;
+  researchError?: string;
   onLocationSelect: (suggestion: SearchResult) => void;
   onClearLocation: () => void;
   onUseCurrentLocation: () => void;
   isLocatingUser: boolean;
   locationPermissionMessage: string;
+  onPlotResearchedRoute?: (location: SearchResult) => Promise<void>;
 }
 
 export default function LocationSection({
   form,
+  selectedLocation = null,
   onChange,
   onLocationFocus,
   onLocationBlur,
   searchNow,
+  researchNow,
   isLocationFocused,
   locationSuggestions,
   isLocationSearching,
+  isResearching = false,
+  researchError = "",
   onLocationSelect,
   onClearLocation,
   onUseCurrentLocation,
   isLocatingUser,
   locationPermissionMessage,
+  onPlotResearchedRoute,
 }: LocationSectionProps) {
   const { recent, removeRecent, clearRecent } = useRecentLocations();
   const hasLocationValue = form.location.trim().length > 0;
@@ -58,7 +69,18 @@ export default function LocationSection({
                 onChange={onChange}
                 onFocus={onLocationFocus}
                 onBlur={onLocationBlur}
-                onKeyDown={(e) => { if (e.key === "Enter") void searchNow(e.currentTarget.value); }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const val = e.currentTarget.value.trim();
+                    if (val.length < 2) return;
+                    if (researchNow) {
+                      void researchNow(val);
+                    } else {
+                      void searchNow(val);
+                    }
+                  }
+                }}
                 placeholder={PLACEHOLDER_LOCATION_SEARCH}
                 autoComplete="off"
               />
@@ -96,6 +118,12 @@ export default function LocationSection({
             onRecentSelect={onLocationSelect}
             onRecentRemove={removeRecent}
             onClearRecent={clearRecent}
+            enableResearch={Boolean(researchNow)}
+            isResearching={isResearching}
+            researchError={researchError}
+            onResearchClick={
+              researchNow ? (q) => void researchNow(q) : undefined
+            }
           />
           {locationPermissionMessage ? (
             <p className="location-permission-message">
@@ -104,6 +132,12 @@ export default function LocationSection({
           ) : null}
         </div>
       </label>
+
+      <ResearchedRouteCard
+        selectedLocation={selectedLocation}
+        onPlotResearchedRoute={onPlotResearchedRoute}
+      />
+
       <div className="field-grid keep-two-mobile">
         <label>
           Latitude (optional)

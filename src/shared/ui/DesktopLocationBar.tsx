@@ -5,7 +5,13 @@ import { useLocationAutocomplete } from "@/features/location/application/useLoca
 import { useCurrentLocation } from "@/features/location/application/useCurrentLocation";
 import { useRecentLocations } from "@/features/location/application/useRecentLocations";
 import LocationSuggestionsDropdown from "@/features/location/ui/LocationSuggestionsDropdown";
+import ResearchedRouteCard from "@/features/location/ui/ResearchedRouteCard";
+import {
+  computeBoundsHalfWidthMeters,
+  fetchResearchedRouteOverlay,
+} from "@/features/location/infrastructure/locationResearchApi";
 import { useMapSync } from "@/features/map/application/useMapSync";
+import { useGpxUpload } from "@/features/routes/application/useGpxUpload";
 import {
   PLACEHOLDER_LOCATION_SEARCH,
   PLACEHOLDER_EXAMPLE_LATITUDE,
@@ -33,11 +39,22 @@ export default function DesktopLocationBar({
     handleLocationSelect: handleLocationSelectBase,
     setLocationFocused,
   } = useFormHandlers();
-  const { locationSuggestions, isLocationSearching, searchNow } =
-    useLocationAutocomplete(state.form.location, state.isLocationFocused);
+  const [isInputFocused, setIsInputFocused] = useState(false);
+  const isDropdownActive = isVisible && isInputFocused && state.isLocationFocused;
+
+  const {
+    locationSuggestions,
+    isLocationSearching,
+    isResearching,
+    researchError,
+    researchNow,
+  } = useLocationAutocomplete(state.form.location, isDropdownActive, {
+    enableResearch: true,
+  });
   const { flyToLocation } = useMapSync(state, dispatch, mapRef);
   const { handleUseCurrentLocation, isLocatingUser, locationPermissionMessage } =
     useCurrentLocation(flyToLocation);
+  const { addAiRouteOverlay } = useGpxUpload();
   const { recent, removeRecent, clearRecent } = useRecentLocations();
 
   const [showCoords, setShowCoords] = useState(false);
@@ -47,14 +64,38 @@ export default function DesktopLocationBar({
   useEffect(() => {
     if (!isVisible) {
       setShowCoords(false);
+      setIsInputFocused(false);
       setLocationFocused(false);
       searchInputRef.current?.blur();
     }
   }, [isVisible, setLocationFocused]);
 
   const onLocationSelect = (location: SearchResult) => {
-    handleLocationSelectBase(location);
-    flyToLocation(location.lat, location.lon);
+    const suggestedDistanceMeters = location.bounds
+      ? computeBoundsHalfWidthMeters(
+          location.bounds,
+          Number(state.form.width),
+          Number(state.form.height),
+        )
+      : location.suggestedDistanceMeters;
+
+    const enrichedLocation: SearchResult =
+      suggestedDistanceMeters && Number.isFinite(suggestedDistanceMeters)
+        ? { ...location, suggestedDistanceMeters }
+        : location;
+
+    handleLocationSelectBase(enrichedLocation);
+    flyToLocation(
+      enrichedLocation.lat,
+      enrichedLocation.lon,
+      false,
+      suggestedDistanceMeters,
+    );
+  };
+
+  const handlePlotResearchedRoute = async (location: SearchResult) => {
+    const overlay = await fetchResearchedRouteOverlay(location);
+    addAiRouteOverlay(overlay, { preserveTitle: true });
   };
 
   return (
@@ -82,12 +123,25 @@ export default function DesktopLocationBar({
                   name="location"
                   value={state.form.location}
                   onChange={handleChange}
-                  onFocus={() => setLocationFocused(true)}
-                  onBlur={() => setLocationFocused(false)}
+                  onFocus={() => {
+                    setIsInputFocused(true);
+                    setLocationFocused(true);
+                  }}
+                  onBlur={() => {
+                    setIsInputFocused(false);
+                    setLocationFocused(false);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
-                      void searchNow(e.currentTarget.value);
+                      e.preventDefault();
+                      const val = e.currentTarget.value.trim();
+                      if (val.length >= 2) {
+                        setIsInputFocused(true);
+                        setLocationFocused(true);
+                        void researchNow(val);
+                      }
                     } else if (e.key === "Escape") {
+                      setIsInputFocused(false);
                       setLocationFocused(false);
                       e.currentTarget.blur();
                     }
@@ -140,7 +194,7 @@ export default function DesktopLocationBar({
 
           <LocationSuggestionsDropdown
             query={state.form.location}
-            isFocused={state.isLocationFocused}
+            isFocused={isDropdownActive}
             suggestions={locationSuggestions}
             isSearching={isLocationSearching}
             onSelect={onLocationSelect}
@@ -148,12 +202,22 @@ export default function DesktopLocationBar({
             onRecentSelect={onLocationSelect}
             onRecentRemove={removeRecent}
             onClearRecent={clearRecent}
+            enableResearch
+            isResearching={isResearching}
+            researchError={researchError}
+            onResearchClick={(q) => void researchNow(q)}
           />
         </div>
 
         {locationPermissionMessage ? (
           <p className="location-permission-message">{locationPermissionMessage}</p>
         ) : null}
+
+        <ResearchedRouteCard
+          selectedLocation={state.selectedLocation}
+          onPlotResearchedRoute={handlePlotResearchedRoute}
+          className="dsk-loc-route-card"
+        />
 
         <div className="dsk-loc-coords">
           <label>

@@ -67,7 +67,8 @@ export default function PresetsSection() {
 
   function captureCurrentSnapshot(): PresetSnapshot {
     const bearing = mapRef.current ? mapRef.current.getBearing() : 0;
-    return captureSnapshotFromState(state, bearing);
+    const pitch = mapRef.current ? mapRef.current.getPitch() : 0;
+    return captureSnapshotFromState(state, bearing, pitch);
   }
 
   function handleOpenNewPreset() {

@@ -38,6 +38,10 @@ import {
   FONT_OPTIONS,
 } from "@/core/config";
 import type { SearchResult } from "@/features/location/domain/types";
+import {
+  computeBoundsHalfWidthMeters,
+  fetchResearchedRouteOverlay,
+} from "@/features/location/infrastructure/locationResearchApi";
 
 type SectionId =
   | "location"
@@ -92,8 +96,19 @@ export default function SettingsPanel({
     handleClearLocation,
     setLocationFocused,
   } = useFormHandlers();
-  const { locationSuggestions, isLocationSearching, searchNow } =
-    useLocationAutocomplete(state.form.location, state.isLocationFocused);
+  const [isLocationInputFocused, setIsLocationInputFocused] = useState(false);
+  const isLocationDropdownActive =
+    isLocationInputFocused && state.isLocationFocused;
+  const {
+    locationSuggestions,
+    isLocationSearching,
+    isResearching,
+    researchError,
+    searchNow,
+    researchNow,
+  } = useLocationAutocomplete(state.form.location, isLocationDropdownActive, {
+    enableResearch: true,
+  });
   const { flyToLocation } = useMapSync(state, dispatch, mapRef);
   const {
     handleUseCurrentLocation,
@@ -119,8 +134,31 @@ export default function SettingsPanel({
   };
 
   const onLocationSelect = (location: SearchResult) => {
-    handleLocationSelect(location);
-    flyToLocation(location.lat, location.lon);
+    const suggestedDistanceMeters = location.bounds
+      ? computeBoundsHalfWidthMeters(
+          location.bounds,
+          Number(state.form.width),
+          Number(state.form.height),
+        )
+      : location.suggestedDistanceMeters;
+
+    const enrichedLocation: SearchResult =
+      suggestedDistanceMeters && Number.isFinite(suggestedDistanceMeters)
+        ? { ...location, suggestedDistanceMeters }
+        : location;
+
+    handleLocationSelect(enrichedLocation);
+    flyToLocation(
+      enrichedLocation.lat,
+      enrichedLocation.lon,
+      false,
+      suggestedDistanceMeters,
+    );
+  };
+
+  const handlePlotResearchedRoute = async (location: SearchResult) => {
+    const overlay = await fetchResearchedRouteOverlay(location);
+    addAiRouteOverlay(overlay, { preserveTitle: true });
   };
 
   const handleAddDesignerMessage = (
@@ -181,18 +219,29 @@ export default function SettingsPanel({
           <div className="accordion-body-inner">
             <LocationSection
               form={state.form}
+              selectedLocation={state.selectedLocation}
               onChange={handleChange}
-              onLocationFocus={() => setLocationFocused(true)}
-              onLocationBlur={() => setLocationFocused(false)}
+              onLocationFocus={() => {
+                setIsLocationInputFocused(true);
+                setLocationFocused(true);
+              }}
+              onLocationBlur={() => {
+                setIsLocationInputFocused(false);
+                setLocationFocused(false);
+              }}
               searchNow={searchNow}
-              isLocationFocused={state.isLocationFocused}
+              researchNow={researchNow}
+              isLocationFocused={isLocationDropdownActive}
               locationSuggestions={locationSuggestions}
               isLocationSearching={isLocationSearching}
+              isResearching={isResearching}
+              researchError={researchError}
               onLocationSelect={onLocationSelect}
               onClearLocation={handleClearLocation}
               onUseCurrentLocation={handleUseCurrentLocation}
               isLocatingUser={isLocatingUser}
               locationPermissionMessage={locationPermissionMessage}
+              onPlotResearchedRoute={handlePlotResearchedRoute}
             />
           </div>
         </div>
@@ -371,7 +420,11 @@ export default function SettingsPanel({
           <div className="accordion-body-inner">
             <LayersSection
               form={state.form}
+              effectiveTheme={effectiveTheme}
               onChange={handleChange}
+              onSetField={(name, value) =>
+                dispatch({ type: "SET_FIELD", name, value })
+              }
               minPosterCm={MIN_POSTER_CM}
               maxPosterCm={MAX_POSTER_CM}
               onNumericFieldBlur={handleNumericFieldBlur}

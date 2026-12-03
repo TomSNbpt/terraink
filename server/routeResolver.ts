@@ -654,16 +654,32 @@ export async function resolveRouteRequest(
     }
   }
 
-  // 3. Snap researched turn-by-turn waypoints along real streets/paths via OSRM.
+  // 3. Snap researched turn-by-turn waypoints along real streets/paths via OSRM
+  // when the route is local/regional. For continental backcountry trails
+  // spanning >3.5 degrees (~400+ km), OSRM snaps onto highways or times out,
+  // so preserve the researched trail corridor waypoints directly.
   if (!segments && validWaypoints.length >= 2) {
-    const routed =
-      (await routeWaypointsWithOsrm(validWaypoints, "foot")) ??
-      (await routeWaypointsWithOsrm(validWaypoints, "driving"));
+    const wpBounds = computeBounds([validWaypoints]);
+    const spanDeg = wpBounds
+      ? Math.max(
+          wpBounds.maxLat - wpBounds.minLat,
+          wpBounds.maxLon - wpBounds.minLon,
+        )
+      : 0;
+    const isLongBackcountryTrail =
+      request.activityType === "trail" && spanDeg > 3.5;
 
-    if (routed && routed.length > 0) {
-      segments = routed;
-      sourceMethod = "street-routed";
-    } else {
+    if (!isLongBackcountryTrail) {
+      const routed =
+        (await routeWaypointsWithOsrm(validWaypoints, "foot")) ??
+        (await routeWaypointsWithOsrm(validWaypoints, "driving"));
+      if (routed && routed.length > 0) {
+        segments = routed;
+        sourceMethod = "street-routed";
+      }
+    }
+
+    if (!segments) {
       segments = [validWaypoints];
       sourceMethod = "waypoints";
     }

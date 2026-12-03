@@ -40,7 +40,10 @@ export type UploadGpxResult =
 interface UseGpxUploadResult {
   uploadGpxFile: (file: File) => Promise<UploadGpxResult>;
   addBundledGpxFile: (filename: string) => UploadGpxResult;
-  addAiRouteOverlay: (overlay: ResolvedRouteOverlay) => void;
+  addAiRouteOverlay: (
+    overlay: ResolvedRouteOverlay,
+    options?: { preserveTitle?: boolean },
+  ) => void;
   confirmAddRoute: (pendingRoute: Route, newBounds: RouteBounds) => void;
   confirmReplaceRoutes: (pendingRoute: Route, newBounds: RouteBounds) => void;
 }
@@ -57,21 +60,25 @@ export function useGpxUpload(): UseGpxUploadResult {
   const latestGeocodeSeqRef = useRef(0);
 
   const fitBoundsToForm = useCallback(
-    (bounds: RouteBounds) => {
+    (bounds: RouteBounds, options?: { preserveTitle?: boolean }) => {
       const center = boundsCenter(bounds);
       const halfWidth = boundsHalfWidthMeters(bounds);
       if (!Number.isFinite(halfWidth) || halfWidth <= 0) return;
 
       dispatch({
         type: "SET_FORM_FIELDS",
-        resetDisplayNameOverrides: true,
-        clearSelectedLocation: true,
+        resetDisplayNameOverrides: !options?.preserveTitle,
+        clearSelectedLocation: !options?.preserveTitle,
         fields: {
           latitude: center.lat.toFixed(6),
           longitude: center.lon.toFixed(6),
           distance: String(Math.round(halfWidth)),
         },
       });
+
+      if (options?.preserveTitle) {
+        return;
+      }
 
       const lookupSeq = ++latestGeocodeSeqRef.current;
       void reverseGeocodeCoordinates(center.lat, center.lon)
@@ -192,7 +199,10 @@ export function useGpxUpload(): UseGpxUploadResult {
   );
 
   const addAiRouteOverlay = useCallback(
-    (overlay: ResolvedRouteOverlay) => {
+    (
+      overlay: ResolvedRouteOverlay,
+      options?: { preserveTitle?: boolean },
+    ) => {
       const parsed: ParsedGpx = {
         label: overlay.label,
         segments: overlay.segments,
@@ -220,11 +230,11 @@ export function useGpxUpload(): UseGpxUploadResult {
           boundsHalfWidthMeters(combined) <=
             AI_ROUTE_COMBINED_FIT_MAX_HALF_WIDTH_METERS
         ) {
-          fitBoundsToForm(combined);
+          fitBoundsToForm(combined, options);
           return;
         }
       }
-      fitBoundsToForm(parsed.bounds);
+      fitBoundsToForm(parsed.bounds, options);
     },
     [dispatch, fitBoundsToForm, form.showRoutes, routeDefaults, routes],
   );

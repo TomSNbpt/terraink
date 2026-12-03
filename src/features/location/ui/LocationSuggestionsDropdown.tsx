@@ -1,9 +1,24 @@
 import { useEffect, useState } from "react";
 import { trackEvent } from "@/core/services";
 import { CloseIcon, HistoryIcon } from "@/shared/ui/Icons";
-import type { RecentLocation, SearchResult } from "../domain/types";
+import type {
+  LocationCategory,
+  RecentLocation,
+  SearchResult,
+} from "../domain/types";
 
 const VISIBLE_RECENT_COUNT = 5;
+
+const CATEGORY_LABELS: Record<LocationCategory, string> = {
+  trail: "Trail",
+  park: "Park",
+  mountain: "Mountain",
+  water: "Water",
+  region: "Region",
+  landmark: "Landmark",
+  event: "Event",
+  city: "Place",
+};
 
 interface LocationSuggestionsDropdownProps {
   query: string;
@@ -17,6 +32,10 @@ interface LocationSuggestionsDropdownProps {
   onClearRecent: () => void;
   /** Maps to the location-* vs startup-location-* CSS class families. */
   variant?: "bar" | "startup";
+  enableResearch?: boolean;
+  isResearching?: boolean;
+  researchError?: string;
+  onResearchClick?: (query: string) => void;
 }
 
 /**
@@ -38,6 +57,10 @@ export default function LocationSuggestionsDropdown({
   onRecentRemove,
   onClearRecent,
   variant = "bar",
+  enableResearch = false,
+  isResearching = false,
+  researchError = "",
+  onResearchClick,
 }: LocationSuggestionsDropdownProps) {
   const [expanded, setExpanded] = useState(false);
 
@@ -45,11 +68,30 @@ export default function LocationSuggestionsDropdown({
     if (!isFocused) setExpanded(false);
   }, [isFocused]);
 
-  const isLiveMode = query.trim().length >= 2;
+  const trimmedQuery = query.trim();
+  const isLiveMode = trimmedQuery.length >= 2;
   const prefix = variant === "startup" ? "startup-location" : "location";
 
+  const hasResearchedSuggestions = suggestions.some(
+    (item) => item.source === "research",
+  );
+  const showResearchTrigger =
+    enableResearch &&
+    Boolean(onResearchClick) &&
+    isLiveMode &&
+    !isResearching &&
+    !hasResearchedSuggestions;
+
   if (!isFocused) return null;
-  if (isLiveMode && suggestions.length === 0) return null;
+  if (
+    isLiveMode &&
+    suggestions.length === 0 &&
+    !isResearching &&
+    !researchError &&
+    !(enableResearch && (isSearching || showResearchTrigger))
+  ) {
+    return null;
+  }
   if (!isLiveMode && recent.length === 0) return null;
 
   const visibleRecent = expanded
@@ -60,22 +102,81 @@ export default function LocationSuggestionsDropdown({
     <ul className={`${prefix}-suggestions`} role="listbox">
       {isLiveMode ? (
         <>
-          {suggestions.map((suggestion) => (
-            <li key={suggestion.id}>
+          {hasResearchedSuggestions ? (
+            <li className="location-suggestion-section-label">
+              Researched places &amp; trails
+            </li>
+          ) : null}
+          {suggestions.map((suggestion) => {
+            const isResearched = suggestion.source === "research";
+            const categoryLabel = suggestion.category
+              ? CATEGORY_LABELS[suggestion.category]
+              : null;
+            return (
+              <li key={suggestion.id}>
+                <button
+                  type="button"
+                  className={`${prefix}-suggestion${isResearched ? " location-suggestion--researched" : ""}`}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    onSelect(suggestion);
+                  }}
+                >
+                  {isResearched ? (
+                    <span className="location-suggestion-research-body">
+                      <span className="location-suggestion-title-row">
+                        <span className="location-suggestion-title">
+                          {suggestion.city || suggestion.label}
+                        </span>
+                        {categoryLabel ? (
+                          <span className="location-suggestion-badge">
+                            {categoryLabel}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="location-suggestion-meta">
+                        {[suggestion.subtitle, suggestion.summary]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </span>
+                  ) : (
+                    suggestion.label
+                  )}
+                </button>
+              </li>
+            );
+          })}
+          {isResearching ? (
+            <li className={`${prefix}-suggestion-status location-suggestion-status--research`}>
+              Researching &ldquo;{trimmedQuery}&rdquo;...
+            </li>
+          ) : isSearching ? (
+            <li className={`${prefix}-suggestion-status`}>Searching...</li>
+          ) : null}
+          {researchError && !isResearching ? (
+            <li className={`${prefix}-suggestion-status location-suggestion-status--error`}>
+              {researchError}
+            </li>
+          ) : null}
+          {showResearchTrigger ? (
+            <li className="location-research-trigger-row">
               <button
                 type="button"
-                className={`${prefix}-suggestion`}
+                className="location-suggestions-action location-research-trigger"
                 onMouseDown={(event) => {
                   event.preventDefault();
-                  onSelect(suggestion);
+                  onResearchClick?.(trimmedQuery);
                 }}
               >
-                {suggestion.label}
+                <span className="location-research-trigger-title">
+                  Research &ldquo;{trimmedQuery}&rdquo;
+                </span>
+                <span className="location-research-trigger-hint">
+                  Find full trails, parks, mountains &amp; landmarks
+                </span>
               </button>
             </li>
-          ))}
-          {isSearching ? (
-            <li className={`${prefix}-suggestion-status`}>Searching...</li>
           ) : null}
         </>
       ) : (

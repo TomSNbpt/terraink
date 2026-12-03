@@ -1126,9 +1126,22 @@
     border-radius: 10px;
     background: var(--overlay-bg);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
-    max-height: 220px;
+    max-height: 260px;
     overflow-y: auto;
     z-index: 8;
+  }
+
+  .mobile-location-row-wrap .dsk-loc-bar .location-research-trigger-row {
+    bottom: 0;
+    margin: 4px -4px -4px;
+    padding: 5px 4px 4px;
+    background: rgba(10, 20, 30, 0.97);
+  }
+
+  .mobile-location-row-wrap .dsk-loc-bar .dsk-loc-route-card {
+    margin: 6px 0 0;
+    background: rgba(14, 27, 40, 0.94);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
   }
 
   .mobile-location-row-wrap .dsk-loc-bar .location-suggestion {

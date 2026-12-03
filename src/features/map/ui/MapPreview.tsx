@@ -6,9 +6,66 @@ import type { MapInstanceRef } from "@/features/map/domain/types";
 import {
   MAP_CENTER_SYNC_EPSILON,
   MAP_FINE_WHEEL_ZOOM_STEP,
+  MAP_MAX_PITCH,
   MAP_ZOOM_SYNC_EPSILON,
   transformMapRequest,
 } from "@/features/map/infrastructure";
+import {
+  TERRAIN_3D_SOURCE_ID,
+  TERRAIN_CONTOUR_SOURCE_ID,
+  TERRAIN_DEM_SOURCE_ID,
+} from "@/features/map/infrastructure/terrainDem";
+import { SATELLITE_SOURCE_ID } from "@/features/map/infrastructure/satelliteImagery";
+
+const TERRAIN_SOURCE_IDS = new Set<string>([
+  TERRAIN_DEM_SOURCE_ID,
+  TERRAIN_3D_SOURCE_ID,
+  TERRAIN_CONTOUR_SOURCE_ID,
+  SATELLITE_SOURCE_ID,
+]);
+
+function getLayerSourceId(layer: LayerSpecification): string | null {
+  return "source" in layer && typeof layer.source === "string"
+    ? layer.source
+    : null;
+}
+
+function canApplyIncrementalWithTerrainSwap(
+  prev: StyleSpecification,
+  next: StyleSpecification,
+): boolean {
+  const prevBaseSources = Object.keys(prev.sources).filter(
+    (id) => !TERRAIN_SOURCE_IDS.has(id),
+  );
+  const nextBaseSources = Object.keys(next.sources).filter(
+    (id) => !TERRAIN_SOURCE_IDS.has(id),
+  );
+  if (prevBaseSources.length !== nextBaseSources.length) {
+    return false;
+  }
+  for (const id of prevBaseSources) {
+    if (JSON.stringify(prev.sources[id]) !== JSON.stringify(next.sources[id])) {
+      return false;
+    }
+  }
+
+  const prevBaseLayers = prev.layers.filter((layer) => {
+    const sourceId = getLayerSourceId(layer);
+    return !sourceId || !TERRAIN_SOURCE_IDS.has(sourceId);
+  });
+  const nextBaseLayers = next.layers.filter((layer) => {
+    const sourceId = getLayerSourceId(layer);
+    return !sourceId || !TERRAIN_SOURCE_IDS.has(sourceId);
+  });
+  if (prevBaseLayers.length !== nextBaseLayers.length) {
+    return false;
+  }
+  return prevBaseLayers.every(
+    (layer, index) =>
+      layer.id === nextBaseLayers[index]?.id &&
+      layer.type === nextBaseLayers[index]?.type,
+  );
+}
 
 /**
  * Apply style changes incrementally via setPaintProperty / setLayoutProperty
@@ -18,12 +75,14 @@ function applyIncrementalStyleUpdate(
   map: maplibregl.Map,
   prev: StyleSpecification,
   next: StyleSpecification,
+  skipLayerIds?: Set<string>,
 ): void {
   const prevLayerMap = new Map(
     prev.layers.map((l) => [l.id, l] as [string, LayerSpecification]),
   );
 
   for (const layer of next.layers) {
+    if (skipLayerIds?.has(layer.id)) continue;
     const prevLayer = prevLayerMap.get(layer.id);
     if (!prevLayer) continue;
 
@@ -35,9 +94,34 @@ function applyIncrementalStyleUpdate(
       | Record<string, unknown>
       | undefined;
     if (nextPaint) {
+      const prevMethod = prevPaint?.["hillshade-method"];
+      const nextMethod = nextPaint["hillshade-method"];
+      const switchedMulti =
+        layer.type === "hillshade" &&
+        prevMethod !== nextMethod &&
+        (prevMethod === "multidirectional" || nextMethod === "multidirectional");
+
+      if (switchedMulti && map.getLayer(layer.id)) {
+        const layerIndex = next.layers.findIndex((l) => l.id === layer.id);
+        const beforeId =
+          layerIndex >= 0 && layerIndex + 1 < next.layers.length
+            ? next.layers[layerIndex + 1]?.id
+            : undefined;
+        map.removeLayer(layer.id);
+        map.addLayer(layer, beforeId);
+        continue;
+      }
+
       for (const key of Object.keys(nextPaint)) {
         if (JSON.stringify(nextPaint[key]) !== JSON.stringify(prevPaint?.[key])) {
           map.setPaintProperty(layer.id, key, nextPaint[key]);
+        }
+      }
+      if (prevPaint) {
+        for (const key of Object.keys(prevPaint)) {
+          if (!(key in nextPaint)) {
+            map.setPaintProperty(layer.id, key, undefined);
+          }
         }
       }
     }
@@ -69,6 +153,107 @@ function applyIncrementalStyleUpdate(
         (nextAny.maxzoom as number) ?? 24,
       );
     }
+
+    // Diff layer filter (e.g. placename detail rank filters)
+    if (JSON.stringify(nextAny.filter ?? null) !== JSON.stringify(prevAny.filter ?? null)) {
+      map.setFilter(layer.id, (nextAny.filter as maplibregl.FilterSpecification) ?? null);
+    }
+  }
+}
+
+function applyIncrementalStyleWithTerrainSwap(
+  map: maplibregl.Map,
+  prev: StyleSpecification,
+  next: StyleSpecification,
+): void {
+  const changedTerrainSources = new Set<string>();
+
+  for (const sourceId of TERRAIN_SOURCE_IDS) {
+    const prevSpec = prev.sources[sourceId];
+    const nextSpec = next.sources[sourceId];
+    const prevLayers = prev.layers.filter(
+      (layer) => getLayerSourceId(layer) === sourceId,
+    );
+    const nextLayers = next.layers.filter(
+      (layer) => getLayerSourceId(layer) === sourceId,
+    );
+    const layersStructureChanged =
+      prevLayers.length !== nextLayers.length ||
+      prevLayers.some(
+        (layer, index) =>
+          layer.id !== nextLayers[index]?.id ||
+          layer.type !== nextLayers[index]?.type,
+      );
+
+    if (
+      JSON.stringify(prevSpec) !== JSON.stringify(nextSpec) ||
+      layersStructureChanged
+    ) {
+      changedTerrainSources.add(sourceId);
+    }
+  }
+
+  const rebuiltLayerIds = new Set<string>();
+  const terrainSpecChanged =
+    JSON.stringify(prev.terrain ?? null) !==
+    JSON.stringify(next.terrain ?? null);
+  const mustClearTerrainFirst =
+    Boolean(prev.terrain || map.getTerrain()) &&
+    (!next.terrain || changedTerrainSources.has(TERRAIN_3D_SOURCE_ID));
+
+  if (mustClearTerrainFirst) {
+    map.setTerrain(null);
+  }
+
+  if (changedTerrainSources.size > 0) {
+    for (const sourceId of changedTerrainSources) {
+      for (const layer of prev.layers) {
+        if (getLayerSourceId(layer) === sourceId && map.getLayer(layer.id)) {
+          map.removeLayer(layer.id);
+        }
+      }
+      for (const layer of next.layers) {
+        if (getLayerSourceId(layer) === sourceId && map.getLayer(layer.id)) {
+          map.removeLayer(layer.id);
+        }
+      }
+      if (map.getSource(sourceId)) {
+        map.removeSource(sourceId);
+      }
+      const nextSpec = next.sources[sourceId];
+      if (nextSpec) {
+        map.addSource(sourceId, nextSpec);
+      }
+    }
+
+    for (let i = 0; i < next.layers.length; i += 1) {
+      const layer = next.layers[i];
+      const sourceId = getLayerSourceId(layer);
+      if (!sourceId || !changedTerrainSources.has(sourceId)) continue;
+
+      let beforeId: string | undefined;
+      for (let j = i + 1; j < next.layers.length; j += 1) {
+        const candidateId = next.layers[j]?.id;
+        if (candidateId && map.getLayer(candidateId)) {
+          beforeId = candidateId;
+          break;
+        }
+      }
+
+      map.addLayer(layer, beforeId);
+      rebuiltLayerIds.add(layer.id);
+    }
+  }
+
+  applyIncrementalStyleUpdate(map, prev, next, rebuiltLayerIds);
+
+  if (
+    next.terrain &&
+    (terrainSpecChanged ||
+      changedTerrainSources.has(TERRAIN_3D_SOURCE_ID) ||
+      !map.getTerrain())
+  ) {
+    map.setTerrain(next.terrain);
   }
 }
 
@@ -77,6 +262,7 @@ interface MapPreviewProps {
   center: [lon: number, lat: number];
   zoom: number;
   bearing?: number;
+  pitch?: number;
   presetLoadSeq?: number;
   mapRef: MapInstanceRef;
   interactive?: boolean;
@@ -101,6 +287,7 @@ export default function MapPreview({
   center,
   zoom,
   bearing = 0,
+  pitch = 0,
   presetLoadSeq = 0,
   mapRef,
   interactive = false,
@@ -151,6 +338,8 @@ export default function MapPreview({
       center,
       zoom,
       bearing,
+      pitch,
+      maxPitch: MAP_MAX_PITCH,
       interactive: false,
       attributionControl: false,
       trackResize: false,
@@ -231,7 +420,7 @@ export default function MapPreview({
             center: centerRef.current,
             zoom: zoomRef.current,
             bearing: map.getBearing(),
-            pitch: 0,
+            pitch: map.getPitch(),
           });
         }
       });
@@ -265,9 +454,11 @@ export default function MapPreview({
       if (allowRotation) {
         map.dragRotate.enable();
         map.touchZoomRotate.enableRotation();
+        map.touchPitch.enable();
       } else {
         map.dragRotate.disable();
         map.touchZoomRotate.disableRotation();
+        map.touchPitch.disable();
       }
     } else {
       map.scrollZoom.disable();
@@ -277,6 +468,7 @@ export default function MapPreview({
       map.keyboard.disable();
       map.touchZoomRotate.disableRotation();
       map.dragRotate.disable();
+      map.touchPitch.disable();
     }
   }, [interactive, allowRotation, mapRef]);
 
@@ -392,14 +584,18 @@ export default function MapPreview({
       };
     }
 
-    // Fast path: apply only the changed paint/layout/zoom properties directly,
-    // avoiding a full setStyle diff and any risk of source re-initialisation.
+    // Fast path: apply paint/layout/zoom changes directly, and swap terrain
+    // DEM/contour sources in place so adjusting elevation exaggeration or
+    // toggling terrain layers never flashes the base map.
     if (
       prevStyleRef.current &&
-      JSON.stringify(prevStyleRef.current.sources) ===
-        JSON.stringify(style.sources)
+      canApplyIncrementalWithTerrainSwap(prevStyleRef.current, style)
     ) {
-      applyIncrementalStyleUpdate(map, prevStyleRef.current, style);
+      try {
+        applyIncrementalStyleWithTerrainSwap(map, prevStyleRef.current, style);
+      } catch {
+        map.setStyle(style);
+      }
     } else {
       map.setStyle(style);
     }
@@ -423,6 +619,7 @@ export default function MapPreview({
     );
     const zoomDelta = Math.abs(map.getZoom() - zoom);
     const bearingDelta = Math.abs(map.getBearing() - bearing);
+    const pitchDelta = Math.abs(map.getPitch() - pitch);
 
     const container = containerRef.current;
     const canvas = map.getCanvas();
@@ -448,7 +645,8 @@ export default function MapPreview({
       !needsResize &&
       centerDelta < MAP_CENTER_SYNC_EPSILON &&
       zoomDelta < MAP_ZOOM_SYNC_EPSILON &&
-      bearingDelta < 0.05
+      bearingDelta < 0.05 &&
+      pitchDelta < 0.05
     ) {
       return;
     }
@@ -461,10 +659,10 @@ export default function MapPreview({
       map.jumpTo({
         center,
         zoom,
-        ...(presetChanged ? { bearing, pitch: 0 } : {}),
+        ...(presetChanged ? { bearing, pitch } : {}),
       });
     });
-  }, [center, zoom, bearing, presetLoadSeq, overzoomScale, mapRef, runSyncing]);
+  }, [center, zoom, bearing, pitch, presetLoadSeq, overzoomScale, mapRef, runSyncing]);
 
   const normalizedOverzoomScale = Math.max(1, overzoomScale);
   const innerStyle: CSSProperties =

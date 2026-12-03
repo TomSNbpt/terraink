@@ -1,5 +1,14 @@
 import type { PosterForm } from "@/features/poster/application/posterReducer";
 import type {
+  ContourDensity,
+  HillshadeMethod,
+} from "@/features/map/infrastructure/terrainDem";
+import type {
+  SatelliteColorMode,
+  SatelliteImagerySource,
+} from "@/features/map/infrastructure/satelliteImagery";
+import type { RoadPathStyle } from "@/features/map/infrastructure/maplibreStyle";
+import type {
   Route,
   RouteDefaults,
   RouteEndpointMarker,
@@ -22,11 +31,42 @@ export interface LayerToggleSnapshot {
   includeWater: boolean;
   includeParks: boolean;
   includeAeroway: boolean;
+  includePlaceNames: boolean;
+  placeNameDetail: string;
+  placeNamesPolitical: boolean;
+  placeNamesPeaks: boolean;
+  placeNamesParks: boolean;
+  placeNamesWater: boolean;
+  includePoliticalBoundaries: boolean;
+  politicalBoundaryDetail: string;
+  politicalBoundariesCounty: boolean;
   includeRail: boolean;
   includeRoads: boolean;
   includeRoadPath: boolean;
+  roadPathStyle: RoadPathStyle;
+  roadPathThickness: string;
   includeRoadMinorLow: boolean;
   includeRoadOutline: boolean;
+  includeTerrain3d: boolean;
+  includeHillshade: boolean;
+  terrainExaggeration: string;
+  hillshadeExaggeration: string;
+  hillshadeDirection: string;
+  hillshadeMethod: HillshadeMethod;
+  hillshadeShadowColor: string;
+  hillshadeHighlightColor: string;
+  includeContours: boolean;
+  contourDensity: ContourDensity;
+  contourOpacity: string;
+  contourColor: string;
+  includeSatelliteLand: boolean;
+  satelliteImagerySource: SatelliteImagerySource;
+  satelliteSeamlessColor: boolean;
+  satelliteColorMode: SatelliteColorMode;
+  satelliteOpacity: string;
+  satelliteSimplification: string;
+  satelliteColorBands: string;
+  satelliteSaturation: string;
 }
 
 export interface TypographyDesignSnapshot {
@@ -110,11 +150,42 @@ export function captureThemeDesignBaseline(
       includeWater: form.includeWater,
       includeParks: form.includeParks,
       includeAeroway: form.includeAeroway,
+      includePlaceNames: form.includePlaceNames,
+      placeNameDetail: form.placeNameDetail,
+      placeNamesPolitical: form.placeNamesPolitical,
+      placeNamesPeaks: form.placeNamesPeaks,
+      placeNamesParks: form.placeNamesParks,
+      placeNamesWater: form.placeNamesWater,
+      includePoliticalBoundaries: form.includePoliticalBoundaries,
+      politicalBoundaryDetail: form.politicalBoundaryDetail,
+      politicalBoundariesCounty: form.politicalBoundariesCounty,
       includeRail: form.includeRail,
       includeRoads: form.includeRoads,
       includeRoadPath: form.includeRoadPath,
+      roadPathStyle: form.roadPathStyle,
+      roadPathThickness: form.roadPathThickness,
       includeRoadMinorLow: form.includeRoadMinorLow,
       includeRoadOutline: form.includeRoadOutline,
+      includeTerrain3d: form.includeTerrain3d,
+      includeHillshade: form.includeHillshade,
+      terrainExaggeration: form.terrainExaggeration,
+      hillshadeExaggeration: form.hillshadeExaggeration,
+      hillshadeDirection: form.hillshadeDirection,
+      hillshadeMethod: form.hillshadeMethod,
+      hillshadeShadowColor: form.hillshadeShadowColor,
+      hillshadeHighlightColor: form.hillshadeHighlightColor,
+      includeContours: form.includeContours,
+      contourDensity: form.contourDensity,
+      contourOpacity: form.contourOpacity,
+      contourColor: form.contourColor,
+      includeSatelliteLand: form.includeSatelliteLand,
+      satelliteImagerySource: form.satelliteImagerySource,
+      satelliteSeamlessColor: form.satelliteSeamlessColor,
+      satelliteColorMode: form.satelliteColorMode,
+      satelliteOpacity: form.satelliteOpacity,
+      satelliteSimplification: form.satelliteSimplification,
+      satelliteColorBands: form.satelliteColorBands,
+      satelliteSaturation: form.satelliteSaturation,
     },
     typography: {
       showPosterText: form.showPosterText,
@@ -207,11 +278,42 @@ export function isThemeDesignModified({
     form.includeWater !== l.includeWater ||
     form.includeParks !== l.includeParks ||
     form.includeAeroway !== l.includeAeroway ||
+    form.includePlaceNames !== l.includePlaceNames ||
+    form.placeNameDetail !== l.placeNameDetail ||
+    form.placeNamesPolitical !== l.placeNamesPolitical ||
+    form.placeNamesPeaks !== l.placeNamesPeaks ||
+    form.placeNamesParks !== l.placeNamesParks ||
+    form.placeNamesWater !== l.placeNamesWater ||
+    form.includePoliticalBoundaries !== l.includePoliticalBoundaries ||
+    form.politicalBoundaryDetail !== l.politicalBoundaryDetail ||
+    form.politicalBoundariesCounty !== l.politicalBoundariesCounty ||
     form.includeRail !== l.includeRail ||
     form.includeRoads !== l.includeRoads ||
     form.includeRoadPath !== l.includeRoadPath ||
+    form.roadPathStyle !== l.roadPathStyle ||
+    form.roadPathThickness !== l.roadPathThickness ||
     form.includeRoadMinorLow !== l.includeRoadMinorLow ||
-    form.includeRoadOutline !== l.includeRoadOutline
+    form.includeRoadOutline !== l.includeRoadOutline ||
+    form.includeTerrain3d !== l.includeTerrain3d ||
+    form.includeHillshade !== l.includeHillshade ||
+    form.terrainExaggeration !== l.terrainExaggeration ||
+    form.hillshadeExaggeration !== l.hillshadeExaggeration ||
+    form.hillshadeDirection !== l.hillshadeDirection ||
+    form.hillshadeMethod !== l.hillshadeMethod ||
+    form.hillshadeShadowColor !== l.hillshadeShadowColor ||
+    form.hillshadeHighlightColor !== l.hillshadeHighlightColor ||
+    form.includeContours !== l.includeContours ||
+    form.contourDensity !== l.contourDensity ||
+    form.contourOpacity !== l.contourOpacity ||
+    form.contourColor !== l.contourColor ||
+    form.includeSatelliteLand !== l.includeSatelliteLand ||
+    form.satelliteImagerySource !== l.satelliteImagerySource ||
+    form.satelliteSeamlessColor !== l.satelliteSeamlessColor ||
+    form.satelliteColorMode !== l.satelliteColorMode ||
+    form.satelliteOpacity !== l.satelliteOpacity ||
+    form.satelliteSimplification !== l.satelliteSimplification ||
+    form.satelliteColorBands !== l.satelliteColorBands ||
+    form.satelliteSaturation !== l.satelliteSaturation
   ) {
     return true;
   }

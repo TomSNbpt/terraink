@@ -108,6 +108,11 @@ export function useMapSync(
   const lastLookupCoordsRef = useRef<[number, number] | null>(null);
   const latestLocationLookupSeqRef = useRef(0);
   const skippedCoordinateLookupRef = useRef<string>("");
+  const suppressReverseGeocodeTargetRef = useRef<{
+    lat: number;
+    lon: number;
+    until: number;
+  } | null>(null);
   const lastManualCoordinateLookupRef = useRef<string>(
     `${(Number(form.latitude) || 0).toFixed(6)},${(Number(form.longitude) || 0).toFixed(6)}`,
   );
@@ -252,6 +257,18 @@ export function useMapSync(
         },
       });
 
+      const suppressed = suppressReverseGeocodeTargetRef.current;
+      if (
+        suppressed &&
+        Date.now() <= suppressed.until &&
+        Math.abs(suppressed.lat - lat) < 0.05 &&
+        Math.abs(suppressed.lon - lon) < 0.05
+      ) {
+        suppressReverseGeocodeTargetRef.current = null;
+        lastLookupCoordsRef.current = [lat, lon];
+        return;
+      }
+
       updateLocationFromCoordinates(lat, lon);
     },
     [dispatch, effectiveContainerPx, updateLocationFromCoordinates],
@@ -297,18 +314,40 @@ export function useMapSync(
   }, [form.latitude, form.longitude, state.presetLoadSeq, updateLocationFromCoordinates]);
 
   const flyToLocation = useCallback(
-    (lat: number, lon: number, keepCurrentZoom = false) => {
+    (
+      lat: number,
+      lon: number,
+      keepCurrentZoom = false,
+      targetDistanceMeters?: number,
+    ) => {
       const map = mapRef.current;
       if (!map) return;
+
+      const resolvedDistance =
+        typeof targetDistanceMeters === "number" &&
+        Number.isFinite(targetDistanceMeters) &&
+        targetDistanceMeters > 0
+          ? clamp(
+              targetDistanceMeters,
+              MIN_DISTANCE_METERS,
+              MAX_DISTANCE_METERS,
+            )
+          : formDistance;
 
       const bounds = resolveZoomBounds(lat, effectiveContainerPx);
       const zoom = keepCurrentZoom
         ? clamp(map.getZoom(), bounds.minZoom, bounds.maxZoom)
         : clamp(
-            distanceToZoom(formDistance, lat, effectiveContainerPx),
+            distanceToZoom(resolvedDistance, lat, effectiveContainerPx),
             bounds.minZoom,
             bounds.maxZoom,
           );
+
+      suppressReverseGeocodeTargetRef.current = {
+        lat,
+        lon,
+        until: Date.now() + FLY_TO_DURATION_MS + 1500,
+      };
 
       map.flyTo({
         center: [lon, lat],

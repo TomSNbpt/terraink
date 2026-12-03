@@ -1,4 +1,5 @@
 export interface DisplaySubtitleSource {
+  subtitle?: string;
   state?: string;
   country?: string;
   countryCode?: string;
@@ -23,10 +24,16 @@ export function isUnitedStatesLocation(source: DisplaySubtitleSource): boolean {
 
 /**
  * Resolves the poster subtitle ("Display state / country") for a geocoded place:
+ * - Researched geographic features with an explicit subtitle -> subtitle
  * - United States locations -> full state name (falling back to country if absent)
  * - International locations -> country name
  */
 export function resolveDisplaySubtitle(source: DisplaySubtitleSource): string {
+  const explicitSubtitle = String(source.subtitle ?? "").trim();
+  if (explicitSubtitle) {
+    return explicitSubtitle;
+  }
+
   const state = String(source.state ?? "").trim();
   const country = String(source.country ?? "").trim();
 

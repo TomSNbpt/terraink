@@ -1,5 +1,6 @@
 import maplibregl from "maplibre-gl";
 import { transformMapRequest } from "@/features/map/infrastructure/maplibreStyle";
+import { MAP_MAX_PITCH } from "@/features/map/infrastructure/constants";
 import type { Map as MaplibreMap } from "maplibre-gl";
 import type {
   MarkerIconDefinition,
@@ -150,6 +151,127 @@ function evaluateStringStyleExpr(expr: unknown, fallback: string): string {
     return expr.trim();
   }
   return fallback;
+}
+
+function parseSvgColorWithOpacity(color: string): {
+  color: string;
+  opacity: number | null;
+} {
+  const rgbaMatch = color
+    .trim()
+    .match(
+      /^rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*([0-9]*\.?[0-9]+)\s*\)$/i,
+    );
+  if (rgbaMatch) {
+    const r = Number(rgbaMatch[1]);
+    const g = Number(rgbaMatch[2]);
+    const b = Number(rgbaMatch[3]);
+    const a = Number(rgbaMatch[4]);
+    if (
+      Number.isFinite(r) &&
+      Number.isFinite(g) &&
+      Number.isFinite(b) &&
+      Number.isFinite(a)
+    ) {
+      return {
+        color: `rgb(${r}, ${g}, ${b})`,
+        opacity: Math.max(0, Math.min(1, a)),
+      };
+    }
+  }
+  return { color, opacity: null };
+}
+
+function rectsOverlap(a: ClipRect, b: ClipRect): boolean {
+  return (
+    a.minX < b.maxX &&
+    a.maxX > b.minX &&
+    a.minY < b.maxY &&
+    a.maxY > b.minY
+  );
+}
+
+function extractSymbolAnchorPoint(
+  geometry: GeoJSON.Geometry | null | undefined,
+  exportMap: MaplibreMap,
+  scaleX: number,
+  scaleY: number,
+): Point2D | null {
+  if (!geometry) return null;
+
+  if (geometry.type === "Point") {
+    return projectCoordPair(geometry.coordinates, exportMap, scaleX, scaleY);
+  }
+
+  if (geometry.type === "MultiPoint") {
+    return geometry.coordinates.length > 0
+      ? projectCoordPair(geometry.coordinates[0], exportMap, scaleX, scaleY)
+      : null;
+  }
+
+  if (geometry.type === "LineString" && geometry.coordinates.length > 0) {
+    const mid = geometry.coordinates[Math.floor(geometry.coordinates.length / 2)];
+    return projectCoordPair(mid, exportMap, scaleX, scaleY);
+  }
+
+  if (geometry.type === "MultiLineString" && geometry.coordinates.length > 0) {
+    let longest = geometry.coordinates[0]!;
+    for (const line of geometry.coordinates) {
+      if (line.length > longest.length) longest = line;
+    }
+    if (longest.length === 0) return null;
+    const mid = longest[Math.floor(longest.length / 2)];
+    return projectCoordPair(mid, exportMap, scaleX, scaleY);
+  }
+
+  const ring =
+    geometry.type === "Polygon"
+      ? geometry.coordinates[0]
+      : geometry.type === "MultiPolygon"
+        ? geometry.coordinates[0]?.[0]
+        : null;
+
+  if (ring && ring.length > 0) {
+    let sumX = 0;
+    let sumY = 0;
+    let count = 0;
+    for (const coord of ring) {
+      const pt = projectCoordPair(coord, exportMap, scaleX, scaleY);
+      if (pt) {
+        sumX += pt.x;
+        sumY += pt.y;
+        count += 1;
+      }
+    }
+    if (count > 0) {
+      return { x: sumX / count, y: sumY / count };
+    }
+  }
+
+  return null;
+}
+
+function extractFeatureLabelText(
+  properties: Record<string, unknown> | null | undefined,
+  textTransform: string,
+): string {
+  if (!properties) return "";
+  const candidates = [
+    properties["name:en"],
+    properties["name:latin"],
+    properties["name"],
+  ];
+  let raw = "";
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim().length > 0) {
+      raw = candidate.trim();
+      break;
+    }
+  }
+  if (!raw) return "";
+  if (textTransform === "uppercase") return raw.toUpperCase();
+  if (textTransform === "lowercase") return raw.toLowerCase();
+  return raw;
 }
 
 function clipSegmentToRect(
@@ -666,11 +788,13 @@ export async function createVectorSvgBlobFromMap({
     center: [mapCenter.lng, mapCenter.lat],
     zoom,
     pitch,
+    maxPitch: MAP_MAX_PITCH,
     bearing,
     interactive: false,
     attributionControl: false,
     pixelRatio,
     transformRequest: transformMapRequest,
+    canvasContextAttributes: { preserveDrawingBuffer: true },
   });
   exportMap.on("error", () => {});
 
@@ -691,12 +815,35 @@ export async function createVectorSvgBlobFromMap({
     const exportStyle = exportMap.getStyle();
     const layers = exportStyle.layers ?? [];
     const mapLayerGroups: string[] = [];
+    const rasterBackdropSlots: { layerId: string; slotIndex: number }[] = [];
+    const symbolLayerSlots: {
+      layer: (typeof layers)[number];
+      slotIndex: number;
+    }[] = [];
 
     for (const layer of layers) {
       const visibility = String(
         exportMap.getLayoutProperty(layer.id, "visibility") ?? "visible",
       );
       if (visibility === "none") continue;
+
+      if (layer.type === "hillshade" || layer.type === "raster") {
+        rasterBackdropSlots.push({
+          layerId: layer.id,
+          slotIndex: mapLayerGroups.length,
+        });
+        mapLayerGroups.push("");
+        continue;
+      }
+
+      if (layer.type === "symbol") {
+        symbolLayerSlots.push({
+          layer,
+          slotIndex: mapLayerGroups.length,
+        });
+        mapLayerGroups.push("");
+        continue;
+      }
 
       if (layer.type === "background") {
         const paint = (layer.paint ?? {}) as Record<string, unknown>;
@@ -843,6 +990,229 @@ export async function createVectorSvgBlobFromMap({
         );
       }
     }
+
+    if (symbolLayerSlots.length > 0) {
+      const placedLabelBoxes: ClipRect[] = [];
+      const seenLabels: { key: string; x: number; y: number }[] = [];
+      const labelFontStack = fontFamily
+        ? `'${fontFamily}', 'Noto Sans', sans-serif`
+        : "'Noto Sans', 'Space Grotesk', sans-serif";
+
+      // Process symbol layers in reverse order (topmost layer first) to match
+      // MapLibre's collision priority so higher-hierarchy labels always win.
+      for (let idx = symbolLayerSlots.length - 1; idx >= 0; idx -= 1) {
+        const { layer, slotIndex } = symbolLayerSlots[idx]!;
+        const paint = ((layer as { paint?: Record<string, unknown> }).paint ??
+          {}) as Record<string, unknown>;
+        const layout = ((layer as { layout?: Record<string, unknown> })
+          .layout ?? {}) as Record<string, unknown>;
+
+        const textOpacity = evaluateNumericStyleExpr(
+          exportMap.getPaintProperty(layer.id, "text-opacity") ??
+            paint["text-opacity"],
+          activeZoom,
+          1,
+        );
+        if (textOpacity <= 0.001) continue;
+
+        const rawTextSize = evaluateNumericStyleExpr(
+          exportMap.getLayoutProperty(layer.id, "text-size") ??
+            layout["text-size"],
+          activeZoom,
+          12,
+        );
+        const fontSize = rawTextSize * strokeScale;
+        if (fontSize <= 0.5) continue;
+
+        const textColor = evaluateStringStyleExpr(
+          exportMap.getPaintProperty(layer.id, "text-color") ??
+            paint["text-color"],
+          theme.ui.text || "#111111",
+        );
+        const rawHaloColor = evaluateStringStyleExpr(
+          exportMap.getPaintProperty(layer.id, "text-halo-color") ??
+            paint["text-halo-color"],
+          "",
+        );
+        const rawHaloWidth = evaluateNumericStyleExpr(
+          exportMap.getPaintProperty(layer.id, "text-halo-width") ??
+            paint["text-halo-width"],
+          activeZoom,
+          0,
+        );
+        const haloStrokeWidth = rawHaloWidth * strokeScale * 2;
+        const parsedHalo = rawHaloColor
+          ? parseSvgColorWithOpacity(rawHaloColor)
+          : null;
+
+        const letterSpacingEm = evaluateNumericStyleExpr(
+          exportMap.getLayoutProperty(layer.id, "text-letter-spacing") ??
+            layout["text-letter-spacing"],
+          activeZoom,
+          0,
+        );
+        const rawPadding = evaluateNumericStyleExpr(
+          exportMap.getLayoutProperty(layer.id, "text-padding") ??
+            layout["text-padding"],
+          activeZoom,
+          4,
+        );
+        const labelPadding = rawPadding * strokeScale;
+        const textTransform = evaluateStringStyleExpr(
+          exportMap.getLayoutProperty(layer.id, "text-transform") ??
+            layout["text-transform"],
+          "none",
+        );
+
+        const rawTextFont =
+          exportMap.getLayoutProperty(layer.id, "text-font") ??
+          layout["text-font"];
+        const primaryFont = Array.isArray(rawTextFont)
+          ? String(rawTextFont[0] ?? "")
+          : "";
+        const fontWeight = /bold/i.test(primaryFont) ? "700" : "400";
+        const fontStyle = /italic/i.test(primaryFont) ? "italic" : "normal";
+
+        const features = exportMap
+          .queryRenderedFeatures({ layers: [layer.id] })
+          .slice()
+          .sort((a, b) => {
+            const rankA = Number(a.properties?.rank);
+            const rankB = Number(b.properties?.rank);
+            const safeA = Number.isFinite(rankA) ? rankA : 999;
+            const safeB = Number.isFinite(rankB) ? rankB : 999;
+            return safeA - safeB;
+          });
+        if (features.length === 0) continue;
+
+        const svgTexts: string[] = [];
+        const dedupeRadius = Math.max(fontSize * 9, 96 * strokeScale);
+        const dedupeRadiusSq = dedupeRadius * dedupeRadius;
+
+        for (const feature of features) {
+          const label = extractFeatureLabelText(
+            feature.properties as Record<string, unknown> | undefined,
+            textTransform,
+          );
+          if (!label) continue;
+
+          const anchor = extractSymbolAnchorPoint(
+            feature.geometry,
+            exportMap,
+            scaleX,
+            scaleY,
+          );
+          if (!anchor) continue;
+          if (
+            anchor.x < artboardClip.minX ||
+            anchor.x > artboardClip.maxX ||
+            anchor.y < artboardClip.minY ||
+            anchor.y > artboardClip.maxY
+          ) {
+            continue;
+          }
+
+          const dedupeKey = `${layer.id}:${label.toLowerCase()}`;
+          let isDuplicate = false;
+          for (const prev of seenLabels) {
+            if (prev.key !== dedupeKey) continue;
+            const dx = prev.x - anchor.x;
+            const dy = prev.y - anchor.y;
+            if (dx * dx + dy * dy < dedupeRadiusSq) {
+              isDuplicate = true;
+              break;
+            }
+          }
+          if (isDuplicate) continue;
+
+          const charWidthFactor =
+            (textTransform === "uppercase" ? 0.68 : 0.58) + letterSpacingEm;
+          const estWidth =
+            Math.max(label.length, 2) * fontSize * charWidthFactor;
+          const estHeight = fontSize * 1.2;
+          const box: ClipRect = {
+            minX: anchor.x - estWidth / 2 - labelPadding,
+            maxX: anchor.x + estWidth / 2 + labelPadding,
+            minY: anchor.y - estHeight / 2 - labelPadding,
+            maxY: anchor.y + estHeight / 2 + labelPadding,
+          };
+
+          let collides = false;
+          for (const placed of placedLabelBoxes) {
+            if (rectsOverlap(box, placed)) {
+              collides = true;
+              break;
+            }
+          }
+          if (collides) continue;
+
+          placedLabelBoxes.push(box);
+          seenLabels.push({ key: dedupeKey, x: anchor.x, y: anchor.y });
+
+          svgTexts.push(
+            `  <text x="${fmt(anchor.x)}" y="${fmt(anchor.y)}" dy="0.35em">${escapeXml(label)}</text>`,
+          );
+        }
+
+        if (svgTexts.length === 0) continue;
+
+        const opacityAttr =
+          textOpacity < 0.999 ? ` opacity="${fmt(textOpacity)}"` : "";
+        const styleAttr =
+          fontStyle === "italic" ? ` font-style="italic"` : "";
+        const trackingAttr =
+          letterSpacingEm > 0.001
+            ? ` letter-spacing="${fmt(letterSpacingEm)}em"`
+            : "";
+        const haloAttrs =
+          parsedHalo && haloStrokeWidth > 0.05
+            ? ` stroke="${escapeXml(parsedHalo.color)}"${
+                parsedHalo.opacity !== null && parsedHalo.opacity < 0.999
+                  ? ` stroke-opacity="${fmt(parsedHalo.opacity)}"`
+                  : ""
+              } stroke-width="${fmt(haloStrokeWidth)}" stroke-linejoin="round" paint-order="stroke fill"`
+            : "";
+
+        mapLayerGroups[slotIndex] =
+          `<g id="map-layer-${sanitizeLayerId(layer.id)}" fill="${escapeXml(textColor)}" font-family="${escapeXml(labelFontStack)}" font-size="${fmt(fontSize)}" font-weight="${fontWeight}"${styleAttr}${trackingAttr} text-anchor="middle"${haloAttrs}${opacityAttr}>\n${svgTexts.join("\n")}\n</g>`;
+      }
+    }
+
+    if (rasterBackdropSlots.length > 0) {
+      for (const layer of layers) {
+        exportMap.setLayoutProperty(layer.id, "visibility", "none");
+      }
+      await waitForMapIdle(exportMap);
+
+      for (const { layerId, slotIndex } of rasterBackdropSlots) {
+        exportMap.setLayoutProperty(layerId, "visibility", "visible");
+        await waitForMapIdle(exportMap);
+
+        const backdropCanvas = document.createElement("canvas");
+        backdropCanvas.width = exportWidth;
+        backdropCanvas.height = exportHeight;
+        const backdropCtx = backdropCanvas.getContext("2d");
+        if (backdropCtx) {
+          backdropCtx.clearRect(0, 0, exportWidth, exportHeight);
+          backdropCtx.drawImage(
+            exportMap.getCanvas(),
+            0,
+            0,
+            exportWidth,
+            exportHeight,
+          );
+          const dataUrl = backdropCanvas.toDataURL("image/png");
+          mapLayerGroups[slotIndex] =
+            `<g id="map-layer-${sanitizeLayerId(layerId)}">\n  <image href="${dataUrl}" x="0" y="0" width="${fmt(exportWidth)}" height="${fmt(exportHeight)}" preserveAspectRatio="none" />\n</g>`;
+        }
+
+        exportMap.setLayoutProperty(layerId, "visibility", "none");
+      }
+    }
+
+    const renderedMapLayerGroups = mapLayerGroups.filter(Boolean);
+    mapLayerGroups.length = 0;
+    mapLayerGroups.push(...renderedMapLayerGroups);
 
     const defs: string[] = [
       `  <clipPath id="poster-bounds">\n    <rect x="0" y="0" width="${fmt(exportWidth)}" height="${fmt(exportHeight)}" />\n  </clipPath>`,

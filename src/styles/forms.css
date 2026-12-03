@@ -626,7 +626,7 @@ button.location-current-btn:focus-visible {
   border-radius: 10px;
   background: rgba(9, 18, 27, 0.98);
   box-shadow: 0 16px 28px rgba(0, 0, 0, 0.44);
-  max-height: 220px;
+  max-height: 280px;
   overflow-y: auto;
   z-index: 30;
 }
@@ -728,6 +728,211 @@ button.location-recent-remove:focus-visible {
 }
 
 .location-suggestions-action--danger {
+  color: #ffbda8;
+}
+
+.location-suggestion-section-label {
+  padding: 4px 10px 3px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #7ea5c0;
+}
+
+.location-suggestion--researched {
+  padding: 8px 10px;
+}
+
+.location-suggestion-research-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.location-suggestion-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.location-suggestion-title {
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: #eaf4fc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.location-suggestion-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(99, 181, 229, 0.34);
+  background: rgba(99, 181, 229, 0.14);
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: #8fd0f5;
+  letter-spacing: 0.02em;
+}
+
+.location-suggestion-meta {
+  font-size: 0.73rem;
+  color: #93b3ca;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.location-suggestion-status--research {
+  color: #8fd0f5;
+}
+
+.location-suggestion-status--error {
+  color: #ffbda8;
+}
+
+.location-research-trigger-row {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 4px -6px -6px;
+  padding: 6px;
+  border-top: 1px solid rgba(151, 183, 207, 0.24);
+  background: rgba(9, 18, 27, 0.98);
+  border-radius: 0 0 10px 10px;
+}
+
+.location-research-trigger {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid rgba(99, 181, 229, 0.34);
+  background: rgba(45, 118, 160, 0.18);
+  color: #8fd4f8;
+  font-size: 0.78rem;
+}
+
+.location-research-trigger:not(:disabled):hover,
+.location-research-trigger:focus-visible {
+  background: rgba(63, 145, 192, 0.3);
+  border-color: rgba(126, 200, 242, 0.62);
+}
+
+.location-research-trigger-title {
+  color: #dff3ff;
+  font-weight: 600;
+  font-size: 0.79rem;
+}
+
+.location-research-trigger-hint {
+  color: #9bc5df;
+  font-weight: 400;
+  font-size: 0.71rem;
+}
+
+.location-route-card {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(99, 181, 229, 0.28);
+  border-radius: 10px;
+  background: rgba(11, 26, 39, 0.78);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.location-route-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.location-route-card-title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.location-route-card-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  font-size: 0.95rem;
+  color: #7ec8f2;
+}
+
+.location-route-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.location-route-card-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #e6f2fb;
+}
+
+.location-route-card-summary {
+  font-size: 0.73rem;
+  color: #94b5cd;
+}
+
+button.location-route-card-dismiss {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #8fb0c6;
+}
+
+button.location-route-card-dismiss:not(:disabled):hover {
+  background: rgba(69, 133, 169, 0.2);
+  color: #e6f2fb;
+  transform: none;
+  filter: none;
+}
+
+button.location-route-plot-btn {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid rgba(99, 181, 229, 0.42);
+  border-radius: 8px;
+  background: rgba(45, 118, 160, 0.24);
+  color: #dff2ff;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+button.location-route-plot-btn:not(:disabled):hover {
+  background: rgba(63, 145, 192, 0.34);
+  border-color: rgba(126, 200, 242, 0.68);
+  transform: none;
+  filter: none;
+}
+
+button.location-route-plot-btn:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.location-route-card-error {
+  margin: 0;
+  font-size: 0.74rem;
   color: #ffbda8;
 }
 
@@ -6082,6 +6287,206 @@ button.color-section-reset-btn:not(:disabled):focus-visible {
 
 .color-switches-group .toggle-field {
   margin-bottom: 0;
+}
+
+/* ── Terrain (Hillshading & Contours) controls in LayersSection ── */
+
+.terrain-layers-group {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(151, 183, 207, 0.18);
+}
+
+.terrain-controls-card {
+  margin: -2px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(151, 183, 207, 0.22);
+  border-radius: 10px;
+  background: rgba(9, 20, 30, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.terrain-slider-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+}
+
+.terrain-slider-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: #cfe0ee;
+}
+
+.terrain-slider-value {
+  font-family: "Spline Sans Mono", monospace;
+  font-size: 0.72rem;
+  color: #8cb0cb;
+}
+
+.terrain-slider-field input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: #63b5e5;
+  cursor: pointer;
+}
+
+.placenames-slider-scale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.68rem;
+  color: #82a2bb;
+  margin-top: -1px;
+}
+
+.placenames-checkbox-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.placenames-checkbox-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+}
+
+.placenames-checkbox-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.76rem;
+  color: #d6e7f5;
+  cursor: pointer;
+  user-select: none;
+}
+
+.placenames-checkbox-item input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: #63b5e5;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.terrain-select-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  font-size: 0.78rem;
+  color: #cfe0ee;
+}
+
+.terrain-select {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid rgba(151, 183, 207, 0.28);
+  border-radius: 8px;
+  background: rgba(13, 27, 39, 0.92);
+  color: #e6f1fa;
+  font-size: 0.82rem;
+}
+
+.terrain-color-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.terrain-color-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.terrain-color-label {
+  font-size: 0.74rem;
+  color: #9bb7cc;
+}
+
+.terrain-color-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.terrain-color-swatch-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 8px;
+  margin: 0;
+  border: 1px solid rgba(151, 183, 207, 0.28);
+  border-radius: 8px;
+  background: rgba(13, 27, 39, 0.92);
+  cursor: pointer;
+}
+
+.terrain-color-swatch-wrap:hover {
+  border-color: rgba(112, 184, 222, 0.7);
+}
+
+.terrain-color-swatch-wrap input[type="color"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.terrain-color-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  flex-shrink: 0;
+}
+
+.terrain-color-code {
+  font-family: "Spline Sans Mono", monospace;
+  font-size: 0.7rem;
+  color: #d6e9f8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.terrain-color-reset-btn {
+  height: 32px;
+  padding: 0 8px;
+  margin: 0;
+  border: 1px solid rgba(151, 183, 207, 0.28);
+  border-radius: 8px;
+  background: rgba(15, 31, 44, 0.86);
+  color: #9fc4dd;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+button.terrain-color-reset-btn:hover {
+  border-color: rgba(145, 206, 238, 0.85);
+  background: rgba(28, 60, 86, 0.92);
+  color: #ffffff;
+  transform: none;
+  filter: none;
 }
 
 
