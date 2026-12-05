@@ -47,6 +47,10 @@ import {
 } from "@/features/presets/application/presetHelpers";
 import { prepareSnapshotForDb } from "@/features/presets/infrastructure/presetsStorage";
 import {
+  sortProductsByRecentLoad,
+  useRecentProductTimestamps,
+} from "@/features/presets/infrastructure/recentProductsStorage";
+import {
   createMarkerItem,
   createUploadedMarkerIcon,
   getUploadLabel,
@@ -383,8 +387,10 @@ export default function DatabaseManagerView({
     [lockFilter],
   );
 
+  const recentProductTimestamps = useRecentProductTimestamps();
+
   const filteredProducts = useMemo(() => {
-    return dbProducts.filter((item) => {
+    const matching = dbProducts.filter((item) => {
       if (!matchesLockFilter(item.isLocked)) return false;
       if (!normalizedQuery) return true;
       const layoutName = resolveSnapshotLayoutName(
@@ -400,7 +406,14 @@ export default function DatabaseManagerView({
           .includes(normalizedQuery)
       );
     });
-  }, [dbProducts, matchesLockFilter, normalizedQuery, state.customTemplates]);
+    return sortProductsByRecentLoad(matching, recentProductTimestamps);
+  }, [
+    dbProducts,
+    matchesLockFilter,
+    normalizedQuery,
+    recentProductTimestamps,
+    state.customTemplates,
+  ]);
 
   const filteredThemes = useMemo(() => {
     return dbThemes.filter((item) => {

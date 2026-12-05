@@ -30,6 +30,10 @@ import {
   cloneSnapshot,
   prepareSnapshotForDb,
 } from "../infrastructure/presetsStorage";
+import {
+  sortProductsByRecentLoad,
+  useRecentProductTimestamps,
+} from "../infrastructure/recentProductsStorage";
 
 type SaveModalState =
   | { mode: "create"; suggestedName: string; snapshot: PresetSnapshot }
@@ -67,6 +71,11 @@ export default function PresetsSection() {
   } = useCatalog();
   const { user, signInWithGoogle } = useAuth();
   const { presets, activePresetId, savedThemes, customTemplates } = state;
+  const recentProductTimestamps = useRecentProductTimestamps();
+  const sortedPresets = useMemo(
+    () => sortProductsByRecentLoad(presets, recentProductTimestamps),
+    [presets, recentProductTimestamps],
+  );
 
   const [highlightedPresetId, setHighlightedPresetId] = useState<string | null>(
     null,
@@ -349,7 +358,7 @@ export default function PresetsSection() {
       </div>
 
       <div className="presets-list" role="list" aria-label="Saved products">
-        {presets.map((preset) => {
+        {sortedPresets.map((preset) => {
           const isDefault = preset.id === DEFAULT_PRESET_ID;
           const isLoaded = preset.id === activePresetId;
           const isHighlighted = preset.id === highlightedPresetId;
@@ -524,7 +533,7 @@ export default function PresetsSection() {
               : "New Product"
           }
           suggestedName={saveModal.suggestedName}
-          existingPresets={presets}
+          existingPresets={sortedPresets}
           onCreate={(name) => void handleSaveModalCreate(name)}
           onOverwrite={handleSaveModalOverwrite}
           onCancel={() => setSaveModal(null)}

@@ -91,6 +91,7 @@ import {
   loadPresets,
   savePresets,
 } from "@/features/presets/infrastructure/presetsStorage";
+import { recordProductLoaded } from "@/features/presets/infrastructure/recentProductsStorage";
 import { useCatalog } from "@/features/db/ui/CatalogContext";
 
 /* ────── Default form (moved from appConfig) ────── */
@@ -337,6 +338,7 @@ export function PosterProvider({ children }: { children: ReactNode }) {
   const mapRef = useRef(null) as MapInstanceRef;
   const lastSyncedMarkerThemeColorRef = useRef<string | null>(null);
   const lastMarkerPresetSeqRef = useRef<number>(state.presetLoadSeq);
+  const lastRecordedLoadSeqRef = useRef<number>(state.presetLoadSeq);
   const hasLoadedCustomIconsRef = useRef(false);
   const initialUserDefaultsRef = useRef(state.userDefaults);
   const initialPresetsRef = useRef(state.presets);
@@ -560,6 +562,14 @@ export function PosterProvider({ children }: { children: ReactNode }) {
       bleedInches: dbSettings.bleedInches,
     });
   }, [catalogLoaded, dbSettings.bleedInches, dispatch]);
+
+  useEffect(() => {
+    if (state.presetLoadSeq === lastRecordedLoadSeqRef.current) return;
+    lastRecordedLoadSeqRef.current = state.presetLoadSeq;
+    if (state.activePresetId) {
+      recordProductLoaded(state.activePresetId);
+    }
+  }, [state.activePresetId, state.presetLoadSeq]);
 
   useEffect(() => {
     if (state.presets === initialPresetsRef.current) return;
