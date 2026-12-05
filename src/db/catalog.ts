@@ -1208,6 +1208,96 @@ export async function bulkUploadedMarkersAction(
 
 /* ────────────────── Products ────────────────── */
 
+async function reconcileProductGpxAttachments(
+  snapshot: Record<string, unknown> | undefined,
+  attachments:
+    | Array<{ filename: string; name?: string; xml: string }>
+    | undefined,
+): Promise<Record<string, unknown> | undefined> {
+  if (!attachments || attachments.length === 0) {
+    return snapshot;
+  }
+
+  const existingMeta = await db
+    .select({
+      id: gpxRoutes.id,
+      filename: gpxRoutes.filename,
+    })
+    .from(gpxRoutes);
+
+  const byExactLower = new Map<string, string>();
+  const byNormalized = new Map<string, string>();
+  for (const row of existingMeta) {
+    const lower = row.filename.trim().toLowerCase();
+    if (!byExactLower.has(lower)) {
+      byExactLower.set(lower, row.filename);
+    }
+    const norm = normalizeGpxFilenameForDb(row.filename);
+    if (!byNormalized.has(norm)) {
+      byNormalized.set(norm, row.filename);
+    }
+  }
+
+  const filenameRemap = new Map<string, string>();
+
+  for (const attachment of attachments) {
+    const clean = attachment.filename.split(/[\\/]/).pop()?.trim() ?? "";
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    const norm = normalizeGpxFilenameForDb(clean);
+    const existingFilename = byExactLower.get(lower) ?? byNormalized.get(norm);
+
+    if (existingFilename) {
+      // Reuse the existing DB GPX record (preserving its display name & avoiding duplicates).
+      filenameRemap.set(lower, existingFilename);
+      filenameRemap.set(norm, existingFilename);
+      continue;
+    }
+
+    const inserted = await upsertGpxRoute({
+      filename: clean,
+      name: attachment.name,
+      xml: attachment.xml,
+    });
+    byExactLower.set(inserted.filename.toLowerCase(), inserted.filename);
+    byNormalized.set(
+      normalizeGpxFilenameForDb(inserted.filename),
+      inserted.filename,
+    );
+  }
+
+  if (!snapshot || filenameRemap.size === 0 || !Array.isArray(snapshot.routes)) {
+    return snapshot;
+  }
+
+  let didRemap = false;
+  const updatedRoutes = snapshot.routes.map((route) => {
+    if (!route || typeof route !== "object") return route;
+    const rec = route as Record<string, unknown>;
+    const raw =
+      typeof rec.gpxFile === "string" && rec.gpxFile.trim()
+        ? rec.gpxFile
+        : typeof rec.sourceFilename === "string" && rec.sourceFilename.trim()
+          ? rec.sourceFilename
+          : null;
+    if (!raw) return route;
+    const mapped =
+      filenameRemap.get(raw.trim().toLowerCase()) ??
+      filenameRemap.get(normalizeGpxFilenameForDb(raw));
+    if (!mapped || (rec.gpxFile === mapped && rec.sourceFilename === mapped)) {
+      return route;
+    }
+    didRemap = true;
+    return {
+      ...rec,
+      gpxFile: mapped,
+      sourceFilename: mapped,
+    };
+  });
+
+  return didRemap ? { ...snapshot, routes: updatedRoutes } : snapshot;
+}
+
 export async function createProduct(input: {
   id: string;
   name: string;
@@ -1217,20 +1307,18 @@ export async function createProduct(input: {
 }) {
   await ensureCatalogSeeded();
   try {
-    for (const attachment of input.gpxAttachments ?? []) {
-      await upsertGpxRoute({
-        filename: attachment.filename,
-        name: attachment.name,
-        xml: attachment.xml,
-      });
-    }
+    const reconciledSnapshot =
+      (await reconcileProductGpxAttachments(
+        input.snapshot,
+        input.gpxAttachments,
+      )) ?? input.snapshot;
 
     const rows = await db
       .insert(products)
       .values({
         id: input.id,
         name: input.name.trim(),
-        snapshot: input.snapshot,
+        snapshot: reconciledSnapshot,
         isLocked: Boolean(input.isLocked),
         updatedAt: new Date(),
       })
@@ -1238,7 +1326,7 @@ export async function createProduct(input: {
         target: products.id,
         set: {
           name: input.name.trim(),
-          snapshot: input.snapshot,
+          snapshot: reconciledSnapshot,
           updatedAt: new Date(),
         },
       })
@@ -1277,13 +1365,10 @@ export async function updateProduct(
       );
     }
 
-    for (const attachment of changes.gpxAttachments ?? []) {
-      await upsertGpxRoute({
-        filename: attachment.filename,
-        name: attachment.name,
-        xml: attachment.xml,
-      });
-    }
+    const reconciledSnapshot = await reconcileProductGpxAttachments(
+      changes.snapshot,
+      changes.gpxAttachments,
+    );
 
     const rows = await db
       .update(products)
@@ -1291,7 +1376,7 @@ export async function updateProduct(
         ...(typeof changes.name === "string" && changes.name.trim()
           ? { name: changes.name.trim() }
           : {}),
-        ...(changes.snapshot ? { snapshot: changes.snapshot } : {}),
+        ...(reconciledSnapshot ? { snapshot: reconciledSnapshot } : {}),
         ...(typeof changes.isLocked === "boolean"
           ? { isLocked: changes.isLocked }
           : {}),

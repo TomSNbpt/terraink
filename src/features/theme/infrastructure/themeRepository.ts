@@ -245,7 +245,41 @@ function normalizeTheme(themeInput: unknown): ResolvedTheme {
     return normalizedTextHex;
   })();
 
-  const routeColor = resolveByCandidates(theme, ["routeColor", "route_color"]);
+  const routeColor = resolveByCandidates(theme, [
+    "route.color",
+    "routeColor",
+    "route_color",
+  ]);
+  const routeOutlineColor = resolveByCandidates(theme, [
+    "route.outlineColor",
+    "route.outline_color",
+    "routeOutlineColor",
+  ]);
+  const route =
+    routeColor || routeOutlineColor
+      ? {
+          ...(routeColor ? { color: routeColor } : {}),
+          ...(routeOutlineColor ? { outlineColor: routeOutlineColor } : {}),
+        }
+      : undefined;
+
+  const hillshadeShadow = resolveByCandidates(theme, [
+    "hillshade.shadow",
+    "hillshade.shadowColor",
+    "hillshadeShadowColor",
+  ]);
+  const hillshadeHighlight = resolveByCandidates(theme, [
+    "hillshade.highlight",
+    "hillshade.highlightColor",
+    "hillshadeHighlightColor",
+  ]);
+  const hillshade =
+    hillshadeShadow || hillshadeHighlight
+      ? {
+          ...(hillshadeShadow ? { shadow: hillshadeShadow } : {}),
+          ...(hillshadeHighlight ? { highlight: hillshadeHighlight } : {}),
+        }
+      : undefined;
 
   return {
     name,
@@ -273,6 +307,8 @@ function normalizeTheme(themeInput: unknown): ResolvedTheme {
         outline: roadOutline,
       },
     },
+    ...(route ? { route } : {}),
+    ...(hillshade ? { hillshade } : {}),
   };
 }
 
@@ -346,6 +382,10 @@ export function syncThemesFromDatabase(
       description: item.description,
       ui: isObject(rawColors.ui) ? rawColors.ui : {},
       map: isObject(rawColors.map) ? rawColors.map : {},
+      ...(isObject(rawColors.route) ? { route: rawColors.route } : {}),
+      ...(isObject(rawColors.hillshade)
+        ? { hillshade: rawColors.hillshade }
+        : {}),
     };
     themesByName[item.id] = themeObj;
     nextNames.push(item.id);
@@ -359,6 +399,40 @@ export function syncThemesFromDatabase(
 
   themeNames.splice(0, themeNames.length, ...nextNames);
   themeOptions.splice(0, themeOptions.length, ...nextOptions);
+}
+
+export function upsertThemeInRepository(item: {
+  id: string;
+  name: string;
+  description: string;
+  colors: unknown;
+}): void {
+  if (!item.id) return;
+  const rawColors = isObject(item.colors) ? item.colors : {};
+  const themeObj: ThemeObject = {
+    name: item.name,
+    description: item.description,
+    ui: isObject(rawColors.ui) ? rawColors.ui : {},
+    map: isObject(rawColors.map) ? rawColors.map : {},
+    ...(isObject(rawColors.route) ? { route: rawColors.route } : {}),
+    ...(isObject(rawColors.hillshade)
+      ? { hillshade: rawColors.hillshade }
+      : {}),
+  };
+  themesByName[item.id] = themeObj;
+  const option: ThemeOption = {
+    id: item.id,
+    name: item.name,
+    description: item.description,
+    palette: getThemePalette(themeObj),
+  };
+  const existingIdx = themeNames.indexOf(item.id);
+  if (existingIdx >= 0) {
+    themeOptions[existingIdx] = option;
+  } else {
+    themeNames.push(item.id);
+    themeOptions.push(option);
+  }
 }
 
 export function getTheme(themeName: string): ResolvedTheme {

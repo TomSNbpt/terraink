@@ -152,5 +152,16 @@ export function adjustThemeColors(
     ...theme,
     ui: adjustDeep(theme.ui, adjust) as ResolvedTheme["ui"],
     map: adjustDeep(theme.map, adjust) as ResolvedTheme["map"],
+    ...(theme.route
+      ? { route: adjustDeep(theme.route, adjust) as ResolvedTheme["route"] }
+      : {}),
+    ...(theme.hillshade
+      ? {
+          hillshade: adjustDeep(
+            theme.hillshade,
+            adjust,
+          ) as ResolvedTheme["hillshade"],
+        }
+      : {}),
   };
 }

@@ -40,6 +40,7 @@ import {
 } from "@/features/routes/domain/constants";
 import { normalizeRouteMileMarkerInterval } from "@/features/routes/infrastructure/helpers";
 import type { SavedTheme } from "@/features/theme/domain/types";
+import { getTheme } from "@/features/theme/infrastructure/themeRepository";
 import {
   captureRouteStyleSnapshot,
   captureThemeDesignBaseline,
@@ -411,19 +412,57 @@ export function posterReducer(
     }
 
     case "SET_THEME": {
+      const savedTarget = state.savedThemes.find(
+        (t) => t.id === action.themeId,
+      );
+      const resolvedTarget = savedTarget
+        ? savedTarget.colors
+        : getTheme(action.themeId);
+      const nextHillshadeShadow =
+        resolvedTarget.hillshade?.shadow?.trim() ?? "";
+      const nextHillshadeHighlight =
+        resolvedTarget.hillshade?.highlight?.trim() ?? "";
+      const themeRouteColor = resolvedTarget.route?.color?.trim() ?? "";
+      const themeRouteOutlineColor =
+        resolvedTarget.route?.outlineColor?.trim() ?? "";
+
+      const routeStylePatch =
+        themeRouteColor || themeRouteOutlineColor
+          ? {
+              ...(themeRouteColor ? { color: themeRouteColor } : {}),
+              ...(themeRouteOutlineColor
+                ? {
+                    outlineColor: themeRouteOutlineColor,
+                    outlineEnabled: true,
+                  }
+                : {}),
+            }
+          : null;
+
+      const nextRouteDefaults = routeStylePatch
+        ? { ...state.routeDefaults, ...routeStylePatch }
+        : state.routeDefaults;
+      const nextRoutes = routeStylePatch
+        ? state.routes.map((route) => ({ ...route, ...routeStylePatch }))
+        : state.routes;
+
       const nextForm: PosterForm = {
         ...state.form,
         theme: action.themeId,
+        hillshadeShadowColor: nextHillshadeShadow,
+        hillshadeHighlightColor: nextHillshadeHighlight,
         ...(state.form.colorKeepAcrossThemes ? {} : COLOR_ADJUST_DEFAULTS),
       };
       return {
         ...state,
         form: nextForm,
+        routes: nextRoutes,
+        routeDefaults: nextRouteDefaults,
         customColors: {},
         themeDesignBaseline: captureThemeDesignBaseline(
           nextForm,
-          state.routes,
-          state.routeDefaults,
+          nextRoutes,
+          nextRouteDefaults,
         ),
         themeDesigner: {
           ...state.themeDesigner,

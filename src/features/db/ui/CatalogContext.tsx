@@ -8,7 +8,10 @@ import {
   type ReactNode,
 } from "react";
 import { useAuth } from "@/features/auth/ui/AuthContext";
-import { syncThemesFromDatabase } from "@/features/theme/infrastructure/themeRepository";
+import {
+  syncThemesFromDatabase,
+  upsertThemeInRepository,
+} from "@/features/theme/infrastructure/themeRepository";
 import { syncLayoutsFromDatabase } from "@/features/layout/infrastructure/layoutRepository";
 import {
   registerRuntimeGpxFile,
@@ -291,6 +294,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     }) => {
       const token = await ensureToken();
       const { theme } = await postThemeInDb(token, input);
+      upsertThemeInRepository(theme);
       setDbThemes((prev) => {
         const idx = prev.findIndex((t) => t.id === theme.id);
         const next =
@@ -322,6 +326,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         ...changes,
         confirmLocked,
       });
+      upsertThemeInRepository(theme);
       setDbThemes((prev) => {
         const next = prev.map((t) => (t.id === theme.id ? theme : t));
         syncThemesFromDatabase(next);

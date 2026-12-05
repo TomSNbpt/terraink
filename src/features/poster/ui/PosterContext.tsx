@@ -359,6 +359,10 @@ export function PosterProvider({ children }: { children: ReactNode }) {
           ...saved.colors.map,
           roads: { ...saved.colors.map.roads },
         },
+        ...(saved.colors.route ? { route: { ...saved.colors.route } } : {}),
+        ...(saved.colors.hillshade
+          ? { hillshade: { ...saved.colors.hillshade } }
+          : {}),
       };
     }
     return getTheme(state.form.theme);
@@ -401,6 +405,10 @@ export function PosterProvider({ children }: { children: ReactNode }) {
             ...saved.colors.map,
             roads: { ...saved.colors.map.roads },
           },
+          ...(saved.colors.route ? { route: { ...saved.colors.route } } : {}),
+          ...(saved.colors.hillshade
+            ? { hillshade: { ...saved.colors.hillshade } }
+            : {}),
         }
       : getTheme(previewThemeId);
     return state.form.colorKeepAcrossThemes
@@ -707,8 +715,8 @@ export function PosterProvider({ children }: { children: ReactNode }) {
       hillshadeExaggeration: Number(state.form.hillshadeExaggeration),
       hillshadeDirection: Number(state.form.hillshadeDirection),
       hillshadeMethod: state.form.hillshadeMethod,
-      hillshadeShadowColor: state.form.hillshadeShadowColor,
-      hillshadeHighlightColor: state.form.hillshadeHighlightColor,
+      hillshadeShadowColor: previewTheme.hillshade?.shadow ?? "",
+      hillshadeHighlightColor: previewTheme.hillshade?.highlight ?? "",
       includeContours: state.form.includeContours,
       contourDensity: state.form.contourDensity,
       contourOpacity: Number(state.form.contourOpacity),
@@ -771,7 +779,26 @@ export function PosterProvider({ children }: { children: ReactNode }) {
     state.form.distance,
   ]);
 
-  const displayRoutes = state.routes;
+  const displayRoutes = useMemo(() => {
+    if (!previewTheme || state.routes.length === 0) {
+      return state.routes;
+    }
+    const previewColor = previewTheme.route?.color?.trim() ?? "";
+    const previewOutlineColor = previewTheme.route?.outlineColor?.trim() ?? "";
+    if (!previewColor && !previewOutlineColor) {
+      return state.routes;
+    }
+    return state.routes.map((route) => ({
+      ...route,
+      ...(previewColor ? { color: previewColor } : {}),
+      ...(previewOutlineColor
+        ? {
+            outlineColor: previewOutlineColor,
+            outlineEnabled: true,
+          }
+        : {}),
+    }));
+  }, [previewTheme, state.routes]);
 
   const displayMarkers = useMemo(() => {
     if (!previewTheme || state.markers.length === 0) {

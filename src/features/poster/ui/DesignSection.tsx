@@ -68,7 +68,7 @@ export default function DesignSection({
   onSetCustomColors,
   themeDesigner,
 }: DesignSectionProps) {
-  const { dispatch, isThemeDesignDirty } = usePosterContext();
+  const { state, dispatch, isThemeDesignDirty } = usePosterContext();
   const { dbThemes, isItemLocked, saveThemeToDb, updateThemeInDb } =
     useCatalog();
   const { user, signInWithGoogle } = useAuth();
@@ -366,14 +366,45 @@ export default function DesignSection({
     setIsSaveModalOpen(true);
   }
 
-  async function executeOverwriteTheme(confirmLocked: boolean) {
-    const colorsSnapshot: ThemeColors = {
+  function buildThemeColorsSnapshot(): ThemeColors {
+    const primaryRoute = state.routes[0] ?? state.routeDefaults;
+    const routeColor = normalizeHexColor(primaryRoute?.color) || "";
+    const routeOutlineColor =
+      primaryRoute?.outlineEnabled
+        ? normalizeHexColor(primaryRoute.outlineColor) || ""
+        : "";
+    const hillshadeShadow =
+      normalizeHexColor(state.form.hillshadeShadowColor) || "";
+    const hillshadeHighlight =
+      normalizeHexColor(state.form.hillshadeHighlightColor) || "";
+
+    return {
       ui: { ...effectiveTheme.ui },
       map: {
         ...effectiveTheme.map,
         roads: { ...effectiveTheme.map.roads },
       },
+      ...(routeColor || routeOutlineColor
+        ? {
+            route: {
+              ...(routeColor ? { color: routeColor } : {}),
+              ...(routeOutlineColor ? { outlineColor: routeOutlineColor } : {}),
+            },
+          }
+        : {}),
+      ...(hillshadeShadow || hillshadeHighlight
+        ? {
+            hillshade: {
+              ...(hillshadeShadow ? { shadow: hillshadeShadow } : {}),
+              ...(hillshadeHighlight ? { highlight: hillshadeHighlight } : {}),
+            },
+          }
+        : {}),
     };
+  }
+
+  async function executeOverwriteTheme(confirmLocked: boolean) {
+    const colorsSnapshot = buildThemeColorsSnapshot();
     setSaveError(null);
     try {
       if (isOnDbTheme) {
@@ -409,13 +440,7 @@ export default function DesignSection({
   }
 
   async function handleConfirmSave(name: string, description: string) {
-    const colorsSnapshot: ThemeColors = {
-      ui: { ...effectiveTheme.ui },
-      map: {
-        ...effectiveTheme.map,
-        roads: { ...effectiveTheme.map.roads },
-      },
-    };
+    const colorsSnapshot = buildThemeColorsSnapshot();
     const slug = name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "_")

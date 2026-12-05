@@ -24,9 +24,21 @@ export interface ThemeMapColors {
   roads: ThemeRoadColors;
 }
 
+export interface ThemeRouteColors {
+  color?: string;
+  outlineColor?: string;
+}
+
+export interface ThemeHillshadeColors {
+  shadow?: string;
+  highlight?: string;
+}
+
 export interface ThemeColors {
   ui: ThemeUiColors;
   map: ThemeMapColors;
+  route?: ThemeRouteColors;
+  hillshade?: ThemeHillshadeColors;
 }
 
 export interface ResolvedTheme extends ThemeColors {
