@@ -34,6 +34,8 @@ import {
   markModelQuotaCooldown,
   shouldUseThinkingLow,
 } from "./server/geminiModels.ts";
+import { createDbRouter } from "./server/dbRoutes.ts";
+import { findGpxRouteXmlByLookup } from "./src/db/catalog.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -840,9 +842,187 @@ function getRequestOrigin(req: Request): string {
   return `${proto}://${host}`;
 }
 
+const WORKSPACE_CONFIG_PATH = path.resolve(__dirname, "src/data/config.json");
+const WORKSPACE_GPX_DIR = path.resolve(__dirname, "src/data/gpx");
+const SAFE_GPX_FILENAME_RE = /^[a-zA-Z0-9._ ()-]{1,180}\.gpx$/i;
+const MAX_WORKSPACE_CONFIG_BYTES = 8 * 1024 * 1024;
+const MAX_WORKSPACE_GPX_FILES = 25;
+const MAX_WORKSPACE_GPX_BYTES = 10 * 1024 * 1024;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isValidSafeGpxFilename(filename: string): boolean {
+  if (!filename || filename.length > 184) return false;
+  if (
+    filename.includes("\0") ||
+    filename.includes("/") ||
+    filename.includes("\\") ||
+    filename.includes("..") ||
+    filename.startsWith(".")
+  ) {
+    return false;
+  }
+  return SAFE_GPX_FILENAME_RE.test(filename);
+}
+
+function resolveConfinedGpxPath(filename: string): string | null {
+  if (!isValidSafeGpxFilename(filename)) return null;
+  const resolved = path.resolve(WORKSPACE_GPX_DIR, filename);
+  if (
+    !resolved.startsWith(WORKSPACE_GPX_DIR + path.sep) ||
+    path.basename(resolved) !== filename
+  ) {
+    return null;
+  }
+  return resolved;
+}
+
+function normalizeGpxNameForLookup(raw: string): string {
+  const base = raw.split(/[\\/]/).pop()?.trim() ?? "";
+  const stem = base
+    .replace(/\.gpx$/i, "")
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${stem || "route"}.gpx`.toLowerCase();
+}
+
+function stripGpxCopySuffixForLookup(raw: string): string {
+  const stem = raw
+    .split(/[\\/]/)
+    .pop()!
+    .replace(/\.gpx$/i, "")
+    .replace(/(?:\s*\(\d{1,3}\)|-\d{1,3})$/g, "")
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase();
+  return stem;
+}
+
+function listWorkspaceGpxFilenames(): string[] {
+  if (!fs.existsSync(WORKSPACE_GPX_DIR)) return [];
+  try {
+    return fs
+      .readdirSync(WORKSPACE_GPX_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.gpx$/i.test(entry.name))
+      .map((entry) => entry.name)
+      .sort((a, b) => a.localeCompare(b));
+  } catch {
+    return [];
+  }
+}
+
+function findExistingWorkspaceGpxPath(requestedFilename: string): {
+  filename: string;
+  filePath: string;
+} | null {
+  if (!isValidSafeGpxFilename(requestedFilename)) return null;
+  const directPath = resolveConfinedGpxPath(requestedFilename);
+  if (directPath && fs.existsSync(directPath)) {
+    return { filename: requestedFilename, filePath: directPath };
+  }
+
+  const available = listWorkspaceGpxFilenames();
+  if (available.length === 0) return null;
+
+  const lowerReq = requestedFilename.toLowerCase();
+  const exactCi = available.find((name) => name.toLowerCase() === lowerReq);
+  if (exactCi) {
+    const resolved = resolveConfinedGpxPath(exactCi);
+    if (resolved) return { filename: exactCi, filePath: resolved };
+  }
+
+  const normReq = normalizeGpxNameForLookup(requestedFilename);
+  const normMatch = available.find(
+    (name) => normalizeGpxNameForLookup(name) === normReq,
+  );
+  if (normMatch) {
+    const resolved = resolveConfinedGpxPath(normMatch);
+    if (resolved) return { filename: normMatch, filePath: resolved };
+  }
+
+  const stemReq = stripGpxCopySuffixForLookup(requestedFilename);
+  if (stemReq) {
+    const stemMatch = available.find(
+      (name) => stripGpxCopySuffixForLookup(name) === stemReq,
+    );
+    if (stemMatch) {
+      const resolved = resolveConfinedGpxPath(stemMatch);
+      if (resolved) return { filename: stemMatch, filePath: resolved };
+    }
+  }
+
+  return null;
+}
+
+function writeFileAtomic(targetPath: string, content: string): void {
+  const dir = path.dirname(targetPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.${Math.random()
+    .toString(36)
+    .slice(2, 8)}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, content, "utf8");
+    fs.renameSync(tmpPath, targetPath);
+  } catch (error) {
+    try {
+      if (fs.existsSync(tmpPath)) {
+        fs.unlinkSync(tmpPath);
+      }
+    } catch {
+      // Ignore cleanup errors.
+    }
+    throw error;
+  }
+}
+
+function isTrustedWorkspaceWriteRequest(req: Request): boolean {
+  const requestedWith = String(req.headers["x-requested-with"] ?? "")
+    .trim()
+    .toLowerCase();
+  if (requestedWith !== "terraink") {
+    return false;
+  }
+
+  const originHeader =
+    typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+  if (originHeader) {
+    try {
+      const originHost = new URL(originHeader).host.toLowerCase();
+      const allowedHosts = new Set<string>();
+      const directHost = req.get("host")?.trim().toLowerCase();
+      if (directHost) allowedHosts.add(directHost);
+      const forwardedHost = String(req.headers["x-forwarded-host"] ?? "")
+        .split(",")[0]
+        .trim()
+        .toLowerCase();
+      if (forwardedHost) allowedHosts.add(forwardedHost);
+      if (allowedHosts.size > 0 && !allowedHosts.has(originHost)) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: "1mb" }));
+  const defaultJsonParser = express.json({ limit: "1mb" });
+  app.use((req, res, next) => {
+    if (req.path.startsWith("/api/db")) {
+      next();
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
+
+  app.use("/api/db", createDbRouter());
 
   app.get("/api/openfreemap/planet", async (req: Request, res: Response) => {
     try {
@@ -1504,6 +1684,43 @@ async function startServer() {
         summary: formatted.summary,
         retryable: formatted.retryable,
       });
+    }
+  });
+
+  app.get("/api/workspace/gpx/:filename", async (req: Request, res: Response) => {
+    const rawFilename = String(req.params.filename ?? "").trim();
+    if (!isValidSafeGpxFilename(rawFilename)) {
+      res.status(400).json({ error: "Invalid GPX filename." });
+      return;
+    }
+
+    try {
+      const dbMatch = await findGpxRouteXmlByLookup(rawFilename);
+      if (dbMatch) {
+        res.setHeader("Content-Type", "application/gpx+xml; charset=utf-8");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "no-store");
+        res.status(200).send(dbMatch.xml);
+        return;
+      }
+    } catch {
+      // Fall back to local bundled GPX file if DB is temporarily unavailable.
+    }
+
+    const match = findExistingWorkspaceGpxPath(rawFilename);
+    if (!match) {
+      res.status(404).json({ error: "GPX file not found." });
+      return;
+    }
+
+    try {
+      const xml = fs.readFileSync(match.filePath, "utf8");
+      res.setHeader("Content-Type", "application/gpx+xml; charset=utf-8");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "no-store");
+      res.status(200).send(xml);
+    } catch {
+      res.status(500).json({ error: "Unable to read GPX file." });
     }
   });
 

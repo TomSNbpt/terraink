@@ -1,15 +1,19 @@
 import { useCallback, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { createPortal } from "react-dom";
 import { usePosterContext } from "@/features/poster/ui/PosterContext";
+import { useCatalog } from "@/features/db/ui/CatalogContext";
+import { useAuth } from "@/features/auth/ui/AuthContext";
 import { useGpxUpload } from "@/features/routes/application/useGpxUpload";
 import type { Route, RouteBounds } from "@/features/routes/domain/types";
 import {
+  getGpxUploadLabel,
+  readFileAsText,
   resolveRouteOutline,
   resolveRouteOutline2,
   routeLengthMeters,
 } from "@/features/routes/infrastructure/helpers";
 import { listBundledGpxEntries } from "@/features/routes/infrastructure/gpxLibrary";
-import { CheckIcon, CloseIcon } from "@/shared/ui/Icons";
+import { CheckIcon, CloseIcon, LockIcon } from "@/shared/ui/Icons";
 
 function formatRouteDistance(meters: number): string {
   if (!Number.isFinite(meters) || meters <= 0) return "—";
@@ -98,10 +102,12 @@ function RouteBoundsWarningModal({
 
 export default function RoutesSection() {
   const { state, dispatch } = usePosterContext();
+  const { dbGpxRoutes, catalogLoaded, uploadGpxToDb } = useCatalog();
+  const { user } = useAuth();
   const { form, routes } = state;
   const {
     uploadGpxFile,
-    addBundledGpxFile,
+    addDbGpxFile,
     confirmAddRoute,
     confirmReplaceRoutes,
   } = useGpxUpload();
@@ -113,7 +119,26 @@ export default function RoutesSection() {
   const [pendingConfirmation, setPendingConfirmation] =
     useState<PendingConfirmation | null>(null);
 
-  const bundledGpxEntries = useMemo(() => listBundledGpxEntries(), []);
+  const gpxLibraryEntries = useMemo(() => {
+    if (catalogLoaded) {
+      return dbGpxRoutes.map((entry) => ({
+        id: entry.id,
+        filename: entry.filename,
+        label: entry.name || entry.filename,
+        distanceMeters: entry.distanceMeters,
+        pointCount: entry.pointCount,
+        isLocked: entry.isLocked,
+      }));
+    }
+    return listBundledGpxEntries().map((entry) => ({
+      id: entry.filename,
+      filename: entry.filename,
+      label: entry.label,
+      distanceMeters: entry.distanceMeters,
+      pointCount: entry.pointCount,
+      isLocked: false,
+    }));
+  }, [catalogLoaded, dbGpxRoutes]);
 
   const activeGpxFilenames = useMemo(() => {
     const set = new Set<string>();
@@ -147,20 +172,30 @@ export default function RoutesSection() {
             replaceOnly: result.replaceOnly,
           });
         }
+        if (user) {
+          const xml = await readFileAsText(file);
+          void uploadGpxToDb({
+            filename: file.name,
+            name: getGpxUploadLabel(file.name),
+            xml,
+          }).catch(() => {
+            // Non-blocking: route is already added to the current map.
+          });
+        }
       } catch (err) {
         setUploadError(err instanceof Error ? err.message : "Upload failed.");
       } finally {
         setIsUploading(false);
       }
     },
-    [uploadGpxFile],
+    [uploadGpxFile, uploadGpxToDb, user],
   );
 
-  const handleSelectBundledGpx = useCallback(
-    (filename: string) => {
+  const handleSelectLibraryGpx = useCallback(
+    async (filename: string, label: string) => {
       setUploadError(null);
       try {
-        const result = addBundledGpxFile(filename);
+        const result = await addDbGpxFile(filename, label);
         if (result.status === "needs-confirmation") {
           setPendingConfirmation({
             pendingRoute: result.pendingRoute,
@@ -174,7 +209,7 @@ export default function RoutesSection() {
         );
       }
     },
-    [addBundledGpxFile],
+    [addDbGpxFile],
   );
 
   const removeRoute = useCallback(
@@ -229,7 +264,7 @@ export default function RoutesSection() {
               {form.showRoutes ? "Hide All" : "Show All"}
             </span>
           </button>
-          {bundledGpxEntries.length > 0 ? (
+          {gpxLibraryEntries.length > 0 ? (
             <button
               type="button"
               className={`marker-row__icon-btn marker-header-action-btn${
@@ -237,7 +272,7 @@ export default function RoutesSection() {
               }`}
               onClick={() => setIsLibraryOpen((open) => !open)}
               aria-expanded={isLibraryOpen}
-              title="Choose a GPX file from src/data/gpx/"
+              title="Choose a saved GPX route from the database"
             >
               <span className="marker-row__icon-btn-label">Library</span>
             </button>
@@ -270,16 +305,14 @@ export default function RoutesSection() {
         </p>
       ) : null}
 
-      {isLibraryOpen && bundledGpxEntries.length > 0 ? (
+      {isLibraryOpen && gpxLibraryEntries.length > 0 ? (
         <div
           className="routes-library"
           role="region"
           aria-label="Saved GPX library"
         >
           <div className="routes-library__header">
-            <span className="routes-library__title">
-              GPX Library (<code>src/data/gpx/</code>)
-            </span>
+            <span className="routes-library__title">GPX Library</span>
             <button
               type="button"
               className="routes-library__close"
@@ -291,13 +324,13 @@ export default function RoutesSection() {
             </button>
           </div>
           <ul className="routes-library__list">
-            {bundledGpxEntries.map((entry) => {
+            {gpxLibraryEntries.map((entry) => {
               const isAdded = activeGpxFilenames.has(
                 entry.filename.toLowerCase(),
               );
               return (
                 <li
-                  key={entry.filename}
+                  key={entry.id}
                   className={`routes-library__row${
                     isAdded ? " is-added" : ""
                   }`}
@@ -308,6 +341,12 @@ export default function RoutesSection() {
                       title={entry.filename}
                     >
                       {entry.label}
+                      {entry.isLocked ? (
+                        <LockIcon
+                          className="item-lock-indicator"
+                          aria-label="Locked"
+                        />
+                      ) : null}
                     </span>
                     <span className="routes-library__meta">
                       {formatRouteDistance(entry.distanceMeters)} &middot;{" "}
@@ -319,7 +358,9 @@ export default function RoutesSection() {
                     className={`routes-library__btn${
                       isAdded ? " is-added" : ""
                     }`}
-                    onClick={() => handleSelectBundledGpx(entry.filename)}
+                    onClick={() =>
+                      void handleSelectLibraryGpx(entry.filename, entry.label)
+                    }
                     disabled={isAdded}
                     title={
                       isAdded

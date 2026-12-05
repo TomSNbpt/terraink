@@ -9,6 +9,7 @@ import {
   ColorIcon,
   SettingsIcon,
   PresetsIcon,
+  DatabaseIcon,
 } from "./Icons";
 import type { MobileTab } from "./MobileNavBar";
 
@@ -25,6 +26,7 @@ const tabs: {
   { id: "markers", label: "Markers", Icon: MarkersIcon },
   { id: "routes", label: "Routes", Icon: RouteIcon },
   { id: "presets", label: "Products", Icon: PresetsIcon },
+  { id: "db", label: "DB", Icon: DatabaseIcon },
 ];
 
 interface DesktopNavBarProps {

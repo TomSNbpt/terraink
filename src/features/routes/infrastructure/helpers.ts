@@ -7,6 +7,7 @@ import {
   DEFAULT_ROUTE_ENDPOINT_SIZE,
   DEFAULT_ROUTE_FINISH_COLOR,
   DEFAULT_ROUTE_FINISH_ICON_ID,
+  DEFAULT_ROUTE_MILE_MARKER_INTERVAL,
   DEFAULT_ROUTE_OPACITY,
   DEFAULT_ROUTE_OUTLINE_COLOR,
   DEFAULT_ROUTE_OUTLINE_ENABLED,
@@ -19,6 +20,7 @@ import {
   DEFAULT_ROUTE_START_COLOR,
   DEFAULT_ROUTE_START_ICON_ID,
   DEFAULT_ROUTE_STROKE_WIDTH,
+  ROUTE_MILE_MARKER_INTERVALS,
 } from "../domain/constants";
 import type {
   ParsedGpx,
@@ -26,6 +28,7 @@ import type {
   RouteBounds,
   RouteDefaults,
   RouteEndpointMarker,
+  RouteMileMarkerInterval,
   RouteSource,
 } from "../domain/types";
 import { resolveProjectedRouteGeometry } from "./overlapSeparation";
@@ -177,6 +180,35 @@ export function createRoute(input: {
 
 export const METERS_PER_MILE = 1609.344;
 
+export function normalizeRouteMileMarkerInterval(
+  value: unknown,
+): RouteMileMarkerInterval | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  return (ROUTE_MILE_MARKER_INTERVALS as readonly number[]).includes(value)
+    ? (value as RouteMileMarkerInterval)
+    : undefined;
+}
+
+export function getRouteMileMarkerInterval(
+  route: Pick<Route, "mileMarkerInterval">,
+): RouteMileMarkerInterval {
+  return (
+    normalizeRouteMileMarkerInterval(route.mileMarkerInterval) ??
+    DEFAULT_ROUTE_MILE_MARKER_INTERVAL
+  );
+}
+
+export function getSuggestedRouteMileMarkerInterval(
+  route: Route,
+): RouteMileMarkerInterval {
+  const miles = routeLengthMeters(route) / METERS_PER_MILE;
+  if (miles <= 35) return 1;
+  if (miles <= 150) return 10;
+  if (miles <= 400) return 25;
+  if (miles <= 900) return 50;
+  return 100;
+}
+
 export interface RouteMileMarkerPoint {
   mile: number;
   lat: number;
@@ -185,12 +217,13 @@ export interface RouteMileMarkerPoint {
 
 export function routeMileMarkers(
   route: Route,
-  intervalMeters = METERS_PER_MILE,
+  intervalMiles: number = getRouteMileMarkerInterval(route),
 ): RouteMileMarkerPoint[] {
-  if (!Number.isFinite(intervalMeters) || intervalMeters <= 0) return [];
+  if (!Number.isFinite(intervalMiles) || intervalMiles <= 0) return [];
+  const intervalMeters = intervalMiles * METERS_PER_MILE;
   const points: RouteMileMarkerPoint[] = [];
   let cumulative = 0;
-  let mile = 1;
+  let step = 1;
   let nextTarget = intervalMeters;
 
   for (const segment of route.segments) {
@@ -203,12 +236,12 @@ export function routeMileMarkers(
       while (cumulative + segDist >= nextTarget) {
         const t = Math.min(1, Math.max(0, (nextTarget - cumulative) / segDist));
         points.push({
-          mile,
+          mile: step * intervalMiles,
           lat: a.lat + (b.lat - a.lat) * t,
           lon: a.lon + (b.lon - a.lon) * t,
         });
-        mile += 1;
-        nextTarget = mile * intervalMeters;
+        step += 1;
+        nextTarget = step * intervalMeters;
       }
 
       cumulative += segDist;

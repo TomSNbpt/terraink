@@ -4,7 +4,7 @@ import {
   type ThemeOption,
   type ThemeColorKey,
 } from "../domain/types";
-import { CheckIcon, SaveIcon, TrashIcon } from "@/shared/ui/Icons";
+import { CheckIcon, LockIcon, SaveIcon, TrashIcon } from "@/shared/ui/Icons";
 
 const PREVIEW_HOLD_DELAY_MS = 200;
 
@@ -25,6 +25,7 @@ interface ThemeCardProps {
   onSave?: () => void;
   saveAriaLabel?: string;
   isSaved?: boolean;
+  isLocked?: boolean;
 }
 
 export default function ThemeCard({
@@ -44,6 +45,7 @@ export default function ThemeCard({
   onSave,
   saveAriaLabel,
   isSaved = false,
+  isLocked = false,
 }: ThemeCardProps) {
   const holdTimerRef = useRef<number | null>(null);
   const previewActiveRef = useRef(false);
@@ -185,7 +187,15 @@ export default function ThemeCard({
         ))}
       </div>
       <span className="theme-card-name-shadow" aria-hidden="true" />
-      <p className="theme-card-name">{themeOption.name}</p>
+      <p className="theme-card-name">
+        {isLocked ? (
+          <LockIcon
+            className="theme-card-lock-icon"
+            aria-label="Locked theme"
+          />
+        ) : null}
+        <span>{themeOption.name}</span>
+      </p>
     </button>
   );
 

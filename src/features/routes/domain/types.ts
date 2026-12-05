@@ -1,7 +1,12 @@
 import type { Coordinate } from "@/shared/geo/types";
-import type { ROUTE_LINE_STYLES } from "./constants";
+import type {
+  ROUTE_LINE_STYLES,
+  ROUTE_MILE_MARKER_INTERVALS,
+} from "./constants";
 
 export type RouteLineStyle = (typeof ROUTE_LINE_STYLES)[number];
+export type RouteMileMarkerInterval =
+  (typeof ROUTE_MILE_MARKER_INTERVALS)[number];
 
 export type RouteSource = "gpx" | "manual";
 
@@ -32,6 +37,7 @@ export interface Route {
   visible: boolean;
   showEndpoints: boolean;
   showMileMarkers?: boolean;
+  mileMarkerInterval?: RouteMileMarkerInterval;
   mileMarkerSize?: number;
   showMileMarkerNumbers?: boolean;
   separateOverlaps?: boolean;

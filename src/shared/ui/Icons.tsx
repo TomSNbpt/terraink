@@ -53,4 +53,8 @@ export { FiSend as SendIcon } from "react-icons/fi";
 export { FiArrowLeft as BackIcon } from "react-icons/fi";
 export { FiMessageSquare as DesignerIcon } from "react-icons/fi";
 export { LuPalette as ColorIcon } from "react-icons/lu";
+export { LuPipette as EyedropperIcon } from "react-icons/lu";
 export { FiRotateCcw as ResetIcon } from "react-icons/fi";
+export { FiDatabase as DatabaseIcon } from "react-icons/fi";
+
+

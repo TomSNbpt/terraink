@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { usePosterContext } from "@/features/poster/ui/PosterContext";
+import { useCatalog } from "@/features/db/ui/CatalogContext";
+import { useAuth } from "@/features/auth/ui/AuthContext";
 import {
   DISPLAY_PALETTE_KEYS,
   PALETTE_COLOR_LABELS,
@@ -20,6 +22,7 @@ import ThemeCard from "@/features/theme/ui/ThemeCard";
 import ThemePickerView from "@/features/theme/ui/ThemePickerView";
 import SaveThemeModal from "@/features/theme/ui/SaveThemeModal";
 import SaveChoiceModal from "@/features/theme/ui/SaveChoiceModal";
+import ConfirmModal from "@/shared/ui/ConfirmModal";
 import RouteStylingSection from "@/features/routes/ui/RouteStylingSection";
 import type { ThemeDesignerSession } from "@/features/theme-designer/domain/types";
 import { COLOR_ADJUST_DEFAULTS } from "@/features/poster/application/colorAdjustFields";
@@ -66,10 +69,21 @@ export default function DesignSection({
   themeDesigner,
 }: DesignSectionProps) {
   const { dispatch, isThemeDesignDirty } = usePosterContext();
+  const { dbThemes, isItemLocked, saveThemeToDb, updateThemeInDb } =
+    useCatalog();
+  const { user, signInWithGoogle } = useAuth();
 
   const [isThemePickerOpen, setIsThemePickerOpen] = useState(false);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [isSaveChoiceModalOpen, setIsSaveChoiceModalOpen] = useState(false);
+  const [isLockedOverwriteConfirmOpen, setIsLockedOverwriteConfirmOpen] =
+    useState(false);
+  const [isCancelColorConfirmOpen, setIsCancelColorConfirmOpen] =
+    useState(false);
+  const [authPromptMessage, setAuthPromptMessage] = useState<string | null>(
+    null,
+  );
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const defaultColorKey: ThemeColorKey = DISPLAY_PALETTE_KEYS[0] ?? "ui.bg";
   const [activeColorKey, setActiveColorKey] = useState<ThemeColorKey | null>(
@@ -79,6 +93,7 @@ export default function DesignSection({
     key: ThemeColorKey;
     seedColor: string;
     seedPalette: string[];
+    initialCustomColors: Record<string, string>;
   } | null>(null);
 
   useEffect(() => {
@@ -86,6 +101,7 @@ export default function DesignSection({
       setIsThemePickerOpen(false);
       setActiveColorKey(null);
       setActiveColorSession(null);
+      setIsCancelColorConfirmOpen(false);
     }
   }, [activeTab]);
 
@@ -222,6 +238,51 @@ export default function DesignSection({
   function clearColorPickerState() {
     setActiveColorKey(null);
     setActiveColorSession(null);
+    setIsCancelColorConfirmOpen(false);
+  }
+
+  function hasPendingColorEditorChanges(): boolean {
+    if (!activeColorKey || !activeColorSession) return false;
+    const currentKeys = Object.keys(customColors);
+    const initialKeys = Object.keys(activeColorSession.initialCustomColors);
+    if (currentKeys.length !== initialKeys.length) {
+      const allKeys = new Set([...currentKeys, ...initialKeys]);
+      for (const k of allKeys) {
+        const cur = normalizeHexColor(
+          customColors[k] ?? getThemeColorByPath(selectedTheme, k as ThemeColorKey),
+        );
+        const init = normalizeHexColor(
+          activeColorSession.initialCustomColors[k] ??
+            getThemeColorByPath(selectedTheme, k as ThemeColorKey),
+        );
+        if (cur !== init) return true;
+      }
+      return false;
+    }
+    for (const k of currentKeys) {
+      if (
+        normalizeHexColor(customColors[k]) !==
+        normalizeHexColor(activeColorSession.initialCustomColors[k])
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function handleCancelColorEditor() {
+    if (!hasPendingColorEditorChanges()) {
+      clearColorPickerState();
+      return;
+    }
+    setIsCancelColorConfirmOpen(true);
+  }
+
+  function handleConfirmDiscardColorChanges() {
+    if (activeColorSession) {
+      onSetCustomColors({ ...activeColorSession.initialCustomColors });
+    }
+    clearColorPickerState();
   }
 
   function handleSwatchClick(key: ThemeColorKey) {
@@ -233,6 +294,7 @@ export default function DesignSection({
       key,
       seedColor,
       seedPalette: [...currentThemePalette],
+      initialCustomColors: { ...customColors },
     });
   }
 
@@ -255,6 +317,7 @@ export default function DesignSection({
         seedPalette[0] ||
         "",
       seedPalette,
+      initialCustomColors: {},
     });
   }
 
@@ -286,16 +349,24 @@ export default function DesignSection({
   }
 
   const isOnSavedTheme = savedThemes.some((t) => t.id === themeId);
+  const isOnDbTheme = dbThemes.some((t) => t.id === themeId);
 
   function handleOpenSaveModal() {
-    if (isOnSavedTheme) {
+    setSaveError(null);
+    if (!user) {
+      setAuthPromptMessage(
+        "Sign in with Google to save or update themes in the database.",
+      );
+      return;
+    }
+    if (isOnSavedTheme || isOnDbTheme) {
       setIsSaveChoiceModalOpen(true);
       return;
     }
     setIsSaveModalOpen(true);
   }
 
-  function handleChooseSaveOverwrite() {
+  async function executeOverwriteTheme(confirmLocked: boolean) {
     const colorsSnapshot: ThemeColors = {
       ui: { ...effectiveTheme.ui },
       map: {
@@ -303,16 +374,41 @@ export default function DesignSection({
         roads: { ...effectiveTheme.map.roads },
       },
     };
-    onUpdateSavedTheme(themeId, {
-      colors: colorsSnapshot,
-      savedAt: new Date().toISOString(),
-    });
-    onResetColors();
-    dispatch({ type: "SET_FORM_FIELDS", fields: COLOR_ADJUST_DEFAULTS });
-    setIsSaveChoiceModalOpen(false);
+    setSaveError(null);
+    try {
+      if (isOnDbTheme) {
+        await updateThemeInDb(
+          themeId,
+          { colors: colorsSnapshot },
+          confirmLocked,
+        );
+      } else {
+        onUpdateSavedTheme(themeId, {
+          colors: colorsSnapshot,
+          savedAt: new Date().toISOString(),
+        });
+      }
+      onResetColors();
+      dispatch({ type: "SET_FORM_FIELDS", fields: COLOR_ADJUST_DEFAULTS });
+      setIsSaveChoiceModalOpen(false);
+      setIsLockedOverwriteConfirmOpen(false);
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : "Could not update theme.",
+      );
+    }
   }
 
-  function handleConfirmSave(name: string, description: string) {
+  function handleChooseSaveOverwrite() {
+    if (isOnDbTheme && isItemLocked("themes", themeId)) {
+      setIsSaveChoiceModalOpen(false);
+      setIsLockedOverwriteConfirmOpen(true);
+      return;
+    }
+    void executeOverwriteTheme(false);
+  }
+
+  async function handleConfirmSave(name: string, description: string) {
     const colorsSnapshot: ThemeColors = {
       ui: { ...effectiveTheme.ui },
       map: {
@@ -320,21 +416,33 @@ export default function DesignSection({
         roads: { ...effectiveTheme.map.roads },
       },
     };
+    const slug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 48);
+    const uniqueSuffix = Math.random().toString(36).slice(2, 6);
     const id =
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? `saved-${crypto.randomUUID()}`
-        : `saved-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const newTheme: SavedTheme = {
-      id,
-      name,
-      description,
-      colors: colorsSnapshot,
-      savedAt: new Date().toISOString(),
-    };
-    onAddSavedTheme(newTheme);
-    onThemeChange(id);
-    dispatch({ type: "SET_FORM_FIELDS", fields: COLOR_ADJUST_DEFAULTS });
-    setIsSaveModalOpen(false);
+      slug && !dbThemes.some((t) => t.id === slug)
+        ? slug
+        : `${slug || "theme"}_${uniqueSuffix}`;
+    setSaveError(null);
+    try {
+      const saved = await saveThemeToDb({
+        id,
+        name,
+        description,
+        colors: colorsSnapshot,
+      });
+      onThemeChange(saved.id);
+      onResetColors();
+      dispatch({ type: "SET_FORM_FIELDS", fields: COLOR_ADJUST_DEFAULTS });
+      setIsSaveModalOpen(false);
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : "Could not save theme.",
+      );
+    }
   }
 
   const editorKey = activeColorKey || defaultColorKey;
@@ -406,6 +514,13 @@ export default function DesignSection({
             <div className="theme-edit-actions">
               <button
                 type="button"
+                className="theme-edit-cancel-btn"
+                onClick={handleCancelColorEditor}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
                 className="theme-edit-done-btn"
                 onClick={clearColorPickerState}
               >
@@ -421,6 +536,7 @@ export default function DesignSection({
             onChange={(color: string) => onColorChange(editorKey, color)}
             onResetColor={() => handleResetSingleColor(editorKey)}
             canResetColor={canResetEditorColor}
+            eyedropperLabel={activeColorLabel}
           />
         </section>
       ) : (
@@ -439,6 +555,11 @@ export default function DesignSection({
           </div>
 
           <div className="design-color-editor-block">
+            {saveError ? (
+              <p className="routes-section__error" role="alert">
+                {saveError}
+              </p>
+            ) : null}
             <div className="design-color-editor-header">
               <p className="section-summary-label">COLOR EDITOR</p>
               <div className="theme-edit-actions">
@@ -502,9 +623,52 @@ export default function DesignSection({
         <SaveThemeModal
           suggestedName={buildSuggestedThemeName()}
           suggestedDescription={selectedThemeOption.description ?? ""}
-          existingNames={savedThemes.map((t) => t.name)}
-          onConfirm={handleConfirmSave}
+          existingNames={[
+            ...dbThemes.map((t) => t.name),
+            ...savedThemes.map((t) => t.name),
+          ]}
+          onConfirm={(name, description) =>
+            void handleConfirmSave(name, description)
+          }
           onCancel={() => setIsSaveModalOpen(false)}
+        />
+      ) : null}
+
+      {isLockedOverwriteConfirmOpen ? (
+        <ConfirmModal
+          title="Locked Theme — Confirm Overwrite"
+          message={`"${selectedThemeOption.name}" is LOCKED to protect against accidental changes.\n\nConfirm overwriting its colors in the database?`}
+          confirmLabel="Overwrite Locked Theme"
+          cancelLabel="Cancel"
+          destructive
+          onConfirm={() => void executeOverwriteTheme(true)}
+          onCancel={() => setIsLockedOverwriteConfirmOpen(false)}
+        />
+      ) : null}
+
+      {isCancelColorConfirmOpen ? (
+        <ConfirmModal
+          title="Discard color changes?"
+          message={`Discard changes made to ${activeColorLabel} and restore its previous color?`}
+          confirmLabel="Discard"
+          cancelLabel="Keep editing"
+          destructive
+          onConfirm={handleConfirmDiscardColorChanges}
+          onCancel={() => setIsCancelColorConfirmOpen(false)}
+        />
+      ) : null}
+
+      {authPromptMessage ? (
+        <ConfirmModal
+          title="Sign in required"
+          message={authPromptMessage}
+          confirmLabel="Sign in with Google"
+          cancelLabel="Cancel"
+          onConfirm={() => {
+            setAuthPromptMessage(null);
+            void signInWithGoogle();
+          }}
+          onCancel={() => setAuthPromptMessage(null)}
         />
       ) : null}
     </section>

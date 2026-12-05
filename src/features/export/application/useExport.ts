@@ -211,6 +211,7 @@ export function useExport() {
             fontFamily: form.fontFamily.trim(),
             showPosterText: form.showPosterText,
             showOverlay: form.showMarkers,
+            overlayGradients: form.overlayGradients,
             includeCredits: form.includeCredits,
             markers: hasVisibleMarkers ? state.markers : [],
             markerIcons: hasVisibleOverlays
@@ -257,6 +258,7 @@ export function useExport() {
           fontFamily: form.fontFamily.trim(),
           showPosterText: form.showPosterText,
           showOverlay: form.showMarkers,
+          overlayGradients: form.overlayGradients,
           includeCredits: form.includeCredits,
           markers: hasVisibleMarkers ? state.markers : [],
           markerIcons: hasVisibleOverlays

@@ -6,7 +6,9 @@ import {
   MIN_MARKER_SIZE,
 } from "@/features/markers/domain/constants";
 import {
+  getRouteMileMarkerInterval,
   getRouteMileMarkerSize,
+  getSuggestedRouteMileMarkerInterval,
   resolveRouteOutline,
   resolveRouteOutline2,
   routeLengthMeters,
@@ -27,6 +29,7 @@ import {
   MIN_ROUTE_OVERLAP_SPACING,
   MIN_ROUTE_STROKE_WIDTH,
   ROUTE_LINE_STYLES,
+  ROUTE_MILE_MARKER_INTERVALS,
 } from "@/features/routes/domain/constants";
 import ColorPicker from "@/features/theme/ui/ColorPicker";
 import { buildDynamicColorChoices } from "@/features/theme/domain/colorSuggestions";
@@ -618,7 +621,12 @@ export default function RouteStylingSection() {
                   ) : null}
 
                   <label className="toggle-field">
-                    <span>Mile markers (1 mi)</span>
+                    <span>
+                      Mile markers
+                      {route.showMileMarkers
+                        ? ` (${getRouteMileMarkerInterval(route)} mi)`
+                        : ""}
+                    </span>
                     <span className="theme-switch">
                       <input
                         type="checkbox"
@@ -630,6 +638,13 @@ export default function RouteStylingSection() {
                             ...(enabled && route.mileMarkerSize === undefined
                               ? { mileMarkerSize: route.startMarker.size }
                               : {}),
+                            ...(enabled &&
+                            route.mileMarkerInterval === undefined
+                              ? {
+                                  mileMarkerInterval:
+                                    getSuggestedRouteMileMarkerInterval(route),
+                                }
+                              : {}),
                           });
                         }}
                       />
@@ -639,6 +654,40 @@ export default function RouteStylingSection() {
 
                   {route.showMileMarkers ? (
                     <div className="route-card__subcontrols">
+                      <div className="route-card__field">
+                        <label>
+                          <span>Interval</span>
+                          <span className="route-card__value">
+                            Every {getRouteMileMarkerInterval(route)} mi
+                          </span>
+                        </label>
+                        <div
+                          className="route-card__style-toggle route-card__interval-toggle"
+                          role="group"
+                          aria-label="Mile marker interval"
+                        >
+                          {ROUTE_MILE_MARKER_INTERVALS.map((interval) => {
+                            const isActive =
+                              getRouteMileMarkerInterval(route) === interval;
+                            return (
+                              <button
+                                key={interval}
+                                type="button"
+                                className={`route-card__style-btn route-card__interval-btn${isActive ? " is-active" : ""}`}
+                                aria-pressed={isActive}
+                                onClick={() =>
+                                  updateRoute(route.id, {
+                                    mileMarkerInterval: interval,
+                                  })
+                                }
+                              >
+                                {interval}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
                       <label className="toggle-field">
                         <span>Show numbers</span>
                         <span className="theme-switch">

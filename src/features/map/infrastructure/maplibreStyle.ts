@@ -362,6 +362,7 @@ export function generateMapStyle(
     includeLandcover?: boolean;
     includeBuildings?: boolean;
     includeWater?: boolean;
+    includeWaterways?: boolean;
     includeParks?: boolean;
     includeAeroway?: boolean;
     includeRail?: boolean;
@@ -414,6 +415,7 @@ export function generateMapStyle(
   const includeLandcover = options?.includeLandcover ?? true;
   const includeBuildings = options?.includeBuildings ?? true;
   const includeWater = options?.includeWater ?? true;
+  const includeWaterways = options?.includeWaterways ?? false;
   const includeParks = options?.includeParks ?? true;
   const includeAeroway = options?.includeAeroway ?? true;
   const includeRail = options?.includeRail ?? true;
@@ -875,7 +877,7 @@ export function generateMapStyle(
           "line-width": widthExpr(waterwayWidthStops),
         },
         layout: {
-          visibility: includeWater ? ("visible" as const) : ("none" as const),
+          visibility: includeWaterways ? ("visible" as const) : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },

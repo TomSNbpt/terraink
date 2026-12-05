@@ -11,7 +11,11 @@ import type {
   Route,
   RouteBounds,
 } from "@/features/routes/domain/types";
-import { getBundledGpxXml } from "@/features/routes/infrastructure/gpxLibrary";
+import {
+  getBundledGpxXml,
+  registerRuntimeGpxFile,
+} from "@/features/routes/infrastructure/gpxLibrary";
+import { fetchGpxXmlFromDb } from "@/features/db/infrastructure/dbClient";
 import {
   boundsCenter,
   boundsHalfWidthMeters,
@@ -40,6 +44,8 @@ export type UploadGpxResult =
 interface UseGpxUploadResult {
   uploadGpxFile: (file: File) => Promise<UploadGpxResult>;
   addBundledGpxFile: (filename: string) => UploadGpxResult;
+  addGpxXml: (xml: string, filename: string, label?: string) => UploadGpxResult;
+  addDbGpxFile: (filename: string, label?: string) => Promise<UploadGpxResult>;
   addAiRouteOverlay: (
     overlay: ResolvedRouteOverlay,
     options?: { preserveTitle?: boolean },
@@ -186,13 +192,40 @@ export function useGpxUpload(): UseGpxUploadResult {
     [addParsedGpxRoute],
   );
 
+  const addGpxXml = useCallback(
+    (xml: string, filename: string, label?: string): UploadGpxResult => {
+      registerRuntimeGpxFile(filename, xml);
+      const parsed = gpxParser.parse(xml, label || getGpxUploadLabel(filename));
+      return addParsedGpxRoute(parsed, filename);
+    },
+    [addParsedGpxRoute],
+  );
+
   const addBundledGpxFile = useCallback(
     (filename: string): UploadGpxResult => {
       const xml = getBundledGpxXml(filename);
       if (!xml) {
-        throw new Error(`Could not find "${filename}" in src/data/gpx/.`);
+        throw new Error(`Could not find "${filename}" in the GPX library.`);
       }
       const parsed = gpxParser.parse(xml, getGpxUploadLabel(filename));
+      return addParsedGpxRoute(parsed, filename);
+    },
+    [addParsedGpxRoute],
+  );
+
+  const addDbGpxFile = useCallback(
+    async (filename: string, label?: string): Promise<UploadGpxResult> => {
+      let xml = getBundledGpxXml(filename);
+      if (!xml) {
+        xml = await fetchGpxXmlFromDb(filename);
+        if (xml) {
+          registerRuntimeGpxFile(filename, xml);
+        }
+      }
+      if (!xml) {
+        throw new Error(`Could not load "${filename}" from the database.`);
+      }
+      const parsed = gpxParser.parse(xml, label || getGpxUploadLabel(filename));
       return addParsedGpxRoute(parsed, filename);
     },
     [addParsedGpxRoute],
@@ -259,6 +292,8 @@ export function useGpxUpload(): UseGpxUploadResult {
   return {
     uploadGpxFile,
     addBundledGpxFile,
+    addGpxXml,
+    addDbGpxFile,
     addAiRouteOverlay,
     confirmAddRoute,
     confirmReplaceRoutes,

@@ -8,6 +8,10 @@ import type {
   SatelliteImagerySource,
 } from "@/features/map/infrastructure/satelliteImagery";
 import type { RoadPathStyle } from "@/features/map/infrastructure/maplibreStyle";
+import {
+  cloneOverlayGradients,
+  type OverlayGradientsConfig,
+} from "@/features/poster/domain/overlayGradient";
 import { resolveDisplaySubtitle } from "@/features/location/domain/displaySubtitle";
 import type {
   MarkerDefaults,
@@ -34,6 +38,7 @@ import {
   MIN_ROUTE_OVERLAP_SPACING,
   MIN_ROUTE_STROKE_WIDTH,
 } from "@/features/routes/domain/constants";
+import { normalizeRouteMileMarkerInterval } from "@/features/routes/infrastructure/helpers";
 import type { SavedTheme } from "@/features/theme/domain/types";
 import {
   captureRouteStyleSnapshot,
@@ -88,6 +93,7 @@ export interface PosterForm {
   includeLandcover: boolean;
   includeBuildings: boolean;
   includeWater: boolean;
+  includeWaterways: boolean;
   includeParks: boolean;
   includeAeroway: boolean;
   includePlaceNames: boolean;
@@ -127,6 +133,7 @@ export interface PosterForm {
   satelliteColorBands: string;
   satelliteSaturation: string;
   showMarkers: boolean;
+  overlayGradients: OverlayGradientsConfig;
   showCustomMarkers: boolean;
   showRoutes: boolean;
   colorBrightness: string;
@@ -198,6 +205,7 @@ export type PosterAction =
       guides?: LayoutGuide[];
     }
   | { type: "SET_COLOR"; key: string; value: string }
+  | { type: "SET_OVERLAY_GRADIENTS"; overlayGradients: OverlayGradientsConfig }
   | { type: "SET_CUSTOM_COLORS"; colors: Record<string, string> }
   | { type: "RESET_COLORS" }
   | { type: "RESET_ACTIVE_THEME_DESIGN" }
@@ -264,7 +272,11 @@ export type PosterAction =
   | { type: "CYCLE_GUIDE_MODE" }
   | { type: "TOGGLE_BLEED_PREVIEW" }
   | { type: "SET_BLEED_INCHES"; bleedInches: number }
-  | { type: "SET_PRESETS"; presets: UserPreset[] }
+  | {
+      type: "SET_PRESETS";
+      presets: UserPreset[];
+      syncActiveRoutesIfEmpty?: boolean;
+    }
   | { type: "ADD_PRESET"; preset: UserPreset; setActive?: boolean }
   | {
       type: "UPDATE_PRESET";
@@ -446,6 +458,15 @@ export function posterReducer(
     case "SET_CUSTOM_COLORS":
       return { ...state, customColors: { ...action.colors } };
 
+    case "SET_OVERLAY_GRADIENTS":
+      return {
+        ...state,
+        form: {
+          ...state.form,
+          overlayGradients: cloneOverlayGradients(action.overlayGradients),
+        },
+      };
+
     case "RESET_COLORS":
       return { ...state, customColors: {} };
 
@@ -483,6 +504,7 @@ export function posterReducer(
           lineStyle: routeBase.lineStyle,
           showEndpoints: routeBase.showEndpoints,
           showMileMarkers: Boolean(routeBase.showMileMarkers),
+          mileMarkerInterval: routeBase.mileMarkerInterval,
           mileMarkerSize: routeBase.mileMarkerSize,
           showMileMarkerNumbers: routeBase.showMileMarkerNumbers ?? true,
           separateOverlaps: Boolean(routeBase.separateOverlaps),
@@ -920,6 +942,12 @@ export function posterReducer(
                         MAX_ROUTE_OPACITY,
                       )
                     : route.opacity,
+                mileMarkerInterval:
+                  action.changes.mileMarkerInterval !== undefined
+                    ? (normalizeRouteMileMarkerInterval(
+                        action.changes.mileMarkerInterval,
+                      ) ?? route.mileMarkerInterval)
+                    : route.mileMarkerInterval,
                 mileMarkerSize:
                   typeof action.changes.mileMarkerSize === "number"
                     ? clamp(
@@ -1089,10 +1117,31 @@ export function posterReducer(
       const stillHasActive =
         state.activePresetId !== null &&
         normalized.some((p) => p.id === state.activePresetId);
+      const nextActivePresetId = stillHasActive
+        ? state.activePresetId
+        : DEFAULT_PRESET_ID;
+      const activePreset = normalized.find((p) => p.id === nextActivePresetId);
+      const shouldHydrateActiveRoutes =
+        Boolean(action.syncActiveRoutesIfEmpty) &&
+        state.routes.length === 0 &&
+        Boolean(activePreset && activePreset.snapshot.routes.length > 0);
+      const nextRoutes = shouldHydrateActiveRoutes
+        ? cloneSnapshot(activePreset!.snapshot).routes
+        : state.routes;
       return {
         ...state,
         presets: normalized,
-        activePresetId: stillHasActive ? state.activePresetId : DEFAULT_PRESET_ID,
+        activePresetId: nextActivePresetId,
+        routes: nextRoutes,
+        ...(shouldHydrateActiveRoutes
+          ? {
+              themeDesignBaseline: captureThemeDesignBaseline(
+                state.form,
+                nextRoutes,
+                state.routeDefaults,
+              ),
+            }
+          : {}),
       };
     }
 

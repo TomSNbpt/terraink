@@ -158,7 +158,16 @@ function normalizeBaselineForComparison(): string {
   );
 }
 
-const BUNDLED_CONFIG_SIGNATURE = normalizeBaselineForComparison();
+let savedConfigSignature = normalizeBaselineForComparison();
+
+export function markConfigSnapshotSaved(savedJson: string): void {
+  try {
+    const parsed = JSON.parse(savedJson) as unknown;
+    savedConfigSignature = JSON.stringify(canonicalizeForComparison(parsed));
+  } catch {
+    // Keep previous signature if parsing fails.
+  }
+}
 
 export function buildConfigSnapshot(input: {
   presets: UserPreset[];
@@ -386,8 +395,7 @@ export function buildConfigSnapshot(input: {
   const json = `${JSON.stringify(payload, null, 2)}\n`;
   const byteLength = new TextEncoder().encode(json).length;
   const hasChanges =
-    JSON.stringify(canonicalizeForComparison(payload)) !==
-    BUNDLED_CONFIG_SIGNATURE;
+    JSON.stringify(canonicalizeForComparison(payload)) !== savedConfigSignature;
 
   const layoutCount = (baseLayouts.categories ?? []).reduce(
     (sum, category) => sum + (Array.isArray(category.layouts) ? category.layouts.length : 0),

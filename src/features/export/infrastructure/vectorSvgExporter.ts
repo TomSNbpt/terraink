@@ -42,6 +42,12 @@ import {
   type ExportBleedRenderOptions,
 } from "./exportUtils";
 
+import {
+  DEFAULT_OVERLAY_GRADIENTS,
+  resolveEdgeGradientColor,
+  type OverlayGradientsConfig,
+} from "@/features/poster/domain/overlayGradient";
+
 interface VectorSvgOptions {
   map: MaplibreMap;
   exportWidth: number;
@@ -53,6 +59,7 @@ interface VectorSvgOptions {
   fontFamily?: string;
   showPosterText: boolean;
   showOverlay: boolean;
+  overlayGradients?: OverlayGradientsConfig;
   includeCredits: boolean;
   markers: MarkerItem[];
   markerIcons: MarkerIconDefinition[];
@@ -755,6 +762,7 @@ export async function createVectorSvgBlobFromMap({
   fontFamily,
   showPosterText,
   showOverlay,
+  overlayGradients = DEFAULT_OVERLAY_GRADIENTS,
   includeCredits: _includeCredits,
   markers,
   markerIcons,
@@ -1225,36 +1233,70 @@ export async function createVectorSvgBlobFromMap({
     const th = trimRect?.height ?? exportHeight;
 
     if (showOverlay) {
-      const fadeColor = escapeXml(theme.ui.bg || "#ffffff");
-      defs.push(
-        `  <linearGradient id="poster-fade-top" x1="0" y1="0" x2="0" y2="1">\n    <stop offset="0%" stop-color="${fadeColor}" stop-opacity="1" />\n    <stop offset="100%" stop-color="${fadeColor}" stop-opacity="0" />\n  </linearGradient>`,
-      );
-      defs.push(
-        `  <linearGradient id="poster-fade-bottom" x1="0" y1="1" x2="0" y2="0">\n    <stop offset="0%" stop-color="${fadeColor}" stop-opacity="1" />\n    <stop offset="100%" stop-color="${fadeColor}" stop-opacity="0" />\n  </linearGradient>`,
-      );
-
       const fadeRects: string[] = [];
-      if (ty > 0) {
-        fadeRects.push(
-          `  <rect x="0" y="0" width="${fmt(exportWidth)}" height="${fmt(ty)}" fill="${fadeColor}" />`,
-        );
-      }
-      fadeRects.push(
-        `  <rect x="0" y="${fmt(ty)}" width="${fmt(exportWidth)}" height="${fmt(th * 0.25)}" fill="url(#poster-fade-top)" />`,
-      );
-      fadeRects.push(
-        `  <rect x="0" y="${fmt(ty + th * 0.75)}" width="${fmt(exportWidth)}" height="${fmt(th * 0.25)}" fill="url(#poster-fade-bottom)" />`,
-      );
+      const fallbackBg = theme.ui.bg || "#ffffff";
       const bottomTrimEdge = ty + th;
-      if (bottomTrimEdge < exportHeight) {
-        fadeRects.push(
-          `  <rect x="0" y="${fmt(bottomTrimEdge)}" width="${fmt(exportWidth)}" height="${fmt(exportHeight - bottomTrimEdge)}" fill="${fadeColor}" />`,
-        );
+      const { top, bottom } = overlayGradients;
+
+      if (top.enabled && top.end > top.start) {
+        const topColor = escapeXml(resolveEdgeGradientColor(top, fallbackBg));
+        const yStart = ty + (top.start / 100) * th;
+        const yMiddle = ty + (top.middle / 100) * th;
+        const yEnd = ty + (top.end / 100) * th;
+
+        if (ty > 0 && top.start === 0) {
+          fadeRects.push(
+            `  <rect x="0" y="0" width="${fmt(exportWidth)}" height="${fmt(ty)}" fill="${topColor}" />`,
+          );
+        }
+        if (yMiddle > yStart) {
+          fadeRects.push(
+            `  <rect x="0" y="${fmt(yStart)}" width="${fmt(exportWidth)}" height="${fmt(yMiddle - yStart)}" fill="${topColor}" />`,
+          );
+        }
+        if (yEnd > yMiddle) {
+          defs.push(
+            `  <linearGradient id="poster-fade-top" x1="0" y1="0" x2="0" y2="1">\n    <stop offset="0%" stop-color="${topColor}" stop-opacity="1" />\n    <stop offset="100%" stop-color="${topColor}" stop-opacity="0" />\n  </linearGradient>`,
+          );
+          fadeRects.push(
+            `  <rect x="0" y="${fmt(yMiddle)}" width="${fmt(exportWidth)}" height="${fmt(yEnd - yMiddle)}" fill="url(#poster-fade-top)" />`,
+          );
+        }
       }
 
-      overlayGroups.push(
-        `<g id="overlay-layer-fades">\n${fadeRects.join("\n")}\n</g>`,
-      );
+      if (bottom.enabled && bottom.end > bottom.start) {
+        const bottomColor = escapeXml(
+          resolveEdgeGradientColor(bottom, fallbackBg),
+        );
+        const yStart = bottomTrimEdge - (bottom.start / 100) * th;
+        const yMiddle = bottomTrimEdge - (bottom.middle / 100) * th;
+        const yEnd = bottomTrimEdge - (bottom.end / 100) * th;
+
+        if (bottomTrimEdge < exportHeight && bottom.start === 0) {
+          fadeRects.push(
+            `  <rect x="0" y="${fmt(bottomTrimEdge)}" width="${fmt(exportWidth)}" height="${fmt(exportHeight - bottomTrimEdge)}" fill="${bottomColor}" />`,
+          );
+        }
+        if (yStart > yMiddle) {
+          fadeRects.push(
+            `  <rect x="0" y="${fmt(yMiddle)}" width="${fmt(exportWidth)}" height="${fmt(yStart - yMiddle)}" fill="${bottomColor}" />`,
+          );
+        }
+        if (yMiddle > yEnd) {
+          defs.push(
+            `  <linearGradient id="poster-fade-bottom" x1="0" y1="1" x2="0" y2="0">\n    <stop offset="0%" stop-color="${bottomColor}" stop-opacity="1" />\n    <stop offset="100%" stop-color="${bottomColor}" stop-opacity="0" />\n  </linearGradient>`,
+          );
+          fadeRects.push(
+            `  <rect x="0" y="${fmt(yEnd)}" width="${fmt(exportWidth)}" height="${fmt(yMiddle - yEnd)}" fill="url(#poster-fade-bottom)" />`,
+          );
+        }
+      }
+
+      if (fadeRects.length > 0) {
+        overlayGroups.push(
+          `<g id="overlay-layer-fades">\n${fadeRects.join("\n")}\n</g>`,
+        );
+      }
     }
 
     const visibleRoutes = routes.filter(

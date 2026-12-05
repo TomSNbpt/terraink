@@ -8,11 +8,13 @@ import type {
   SatelliteImagerySource,
 } from "@/features/map/infrastructure/satelliteImagery";
 import type { RoadPathStyle } from "@/features/map/infrastructure/maplibreStyle";
+import { DEFAULT_ROUTE_MILE_MARKER_INTERVAL } from "@/features/routes/domain/constants";
 import type {
   Route,
   RouteDefaults,
   RouteEndpointMarker,
   RouteLineStyle,
+  RouteMileMarkerInterval,
 } from "@/features/routes/domain/types";
 import {
   DISPLAY_PALETTE_KEYS,
@@ -24,11 +26,17 @@ import {
   hasColorAdjustments,
 } from "@/features/theme/domain/colorAdjust";
 import { normalizeHexColor } from "@/shared/utils/color";
+import {
+  areOverlayGradientsEqual,
+  cloneOverlayGradients,
+  type OverlayGradientsConfig,
+} from "@/features/poster/domain/overlayGradient";
 
 export interface LayerToggleSnapshot {
   includeLandcover: boolean;
   includeBuildings: boolean;
   includeWater: boolean;
+  includeWaterways: boolean;
   includeParks: boolean;
   includeAeroway: boolean;
   includePlaceNames: boolean;
@@ -72,6 +80,7 @@ export interface LayerToggleSnapshot {
 export interface TypographyDesignSnapshot {
   showPosterText: boolean;
   showMarkers: boolean;
+  overlayGradients: OverlayGradientsConfig;
   displayCity: string;
   displayCountry: string;
   fontFamily: string;
@@ -90,6 +99,7 @@ export interface RouteStyleSnapshot {
   lineStyle: RouteLineStyle;
   showEndpoints?: boolean;
   showMileMarkers?: boolean;
+  mileMarkerInterval?: RouteMileMarkerInterval;
   mileMarkerSize?: number;
   showMileMarkerNumbers?: boolean;
   separateOverlaps?: boolean;
@@ -125,6 +135,7 @@ export function captureRouteStyleSnapshot(route: Route): RouteStyleSnapshot {
     lineStyle: route.lineStyle,
     showEndpoints: route.showEndpoints,
     showMileMarkers: Boolean(route.showMileMarkers),
+    mileMarkerInterval: route.mileMarkerInterval,
     mileMarkerSize: route.mileMarkerSize,
     showMileMarkerNumbers: route.showMileMarkerNumbers ?? true,
     separateOverlaps: Boolean(route.separateOverlaps),
@@ -148,6 +159,7 @@ export function captureThemeDesignBaseline(
       includeLandcover: form.includeLandcover,
       includeBuildings: form.includeBuildings,
       includeWater: form.includeWater,
+      includeWaterways: form.includeWaterways,
       includeParks: form.includeParks,
       includeAeroway: form.includeAeroway,
       includePlaceNames: form.includePlaceNames,
@@ -190,6 +202,7 @@ export function captureThemeDesignBaseline(
     typography: {
       showPosterText: form.showPosterText,
       showMarkers: form.showMarkers,
+      overlayGradients: cloneOverlayGradients(form.overlayGradients),
       displayCity: form.displayCity,
       displayCountry: form.displayCountry,
       fontFamily: form.fontFamily,
@@ -229,6 +242,8 @@ function sameRouteStyle(route: Route, baseline: RouteStyleSnapshot): boolean {
     route.lineStyle === baseline.lineStyle &&
     Boolean(route.showEndpoints) === Boolean(baseline.showEndpoints) &&
     Boolean(route.showMileMarkers) === Boolean(baseline.showMileMarkers) &&
+    (route.mileMarkerInterval ?? DEFAULT_ROUTE_MILE_MARKER_INTERVAL) ===
+      (baseline.mileMarkerInterval ?? DEFAULT_ROUTE_MILE_MARKER_INTERVAL) &&
     route.mileMarkerSize === baseline.mileMarkerSize &&
     (route.showMileMarkerNumbers ?? true) ===
       (baseline.showMileMarkerNumbers ?? true) &&
@@ -276,6 +291,7 @@ export function isThemeDesignModified({
     form.includeLandcover !== l.includeLandcover ||
     form.includeBuildings !== l.includeBuildings ||
     form.includeWater !== l.includeWater ||
+    form.includeWaterways !== l.includeWaterways ||
     form.includeParks !== l.includeParks ||
     form.includeAeroway !== l.includeAeroway ||
     form.includePlaceNames !== l.includePlaceNames ||
@@ -322,6 +338,7 @@ export function isThemeDesignModified({
   if (
     form.showPosterText !== t.showPosterText ||
     form.showMarkers !== t.showMarkers ||
+    !areOverlayGradientsEqual(form.overlayGradients, t.overlayGradients) ||
     form.displayCity !== t.displayCity ||
     form.displayCountry !== t.displayCountry ||
     form.fontFamily !== t.fontFamily

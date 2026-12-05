@@ -17,14 +17,57 @@ const rawBundledGpxModules = import.meta.glob("/src/data/gpx/*.gpx", {
 
 const bundledXmlByFilename = new Map<string, string>();
 const bundledFilenameLookup = new Map<string, string>();
+const bundledNormalizedLookup = new Map<string, string>();
+const bundledStemLookup = new Map<string, string>();
 const parsedSegmentsCache = new Map<string, Coordinate[][]>();
+
+function stripCopySuffixFromStem(filename: string): string {
+  const withoutExt = filename.replace(/\.gpx$/i, "").trim();
+  const stripped = withoutExt
+    .replace(/(?:\s*\(\d+\)|\s*-\d+)$/i, "")
+    .trim();
+  return stripped.toLowerCase();
+}
+
+function indexGpxEntry(filename: string, xml: string): void {
+  bundledXmlByFilename.set(filename, xml);
+  bundledFilenameLookup.set(filename.toLowerCase(), filename);
+  const normalized = normalizeGpxFilename(filename).toLowerCase();
+  if (!bundledNormalizedLookup.has(normalized)) {
+    bundledNormalizedLookup.set(normalized, filename);
+  }
+  const stem = stripCopySuffixFromStem(filename);
+  if (stem && !bundledStemLookup.has(stem)) {
+    bundledStemLookup.set(stem, filename);
+  }
+  const normalizedStem = stripCopySuffixFromStem(normalized);
+  if (normalizedStem && !bundledStemLookup.has(normalizedStem)) {
+    bundledStemLookup.set(normalizedStem, filename);
+  }
+}
 
 for (const [modulePath, xml] of Object.entries(rawBundledGpxModules)) {
   if (typeof xml !== "string" || xml.trim().length === 0) continue;
   const filename = modulePath.split("/").pop()?.trim();
   if (!filename) continue;
-  bundledXmlByFilename.set(filename, xml);
-  bundledFilenameLookup.set(filename.toLowerCase(), filename);
+  indexGpxEntry(filename, xml);
+}
+
+export function registerRuntimeGpxFile(filename: string, xml: string): void {
+  const base = filename.split(/[\\/]/).pop()?.trim();
+  if (!base || typeof xml !== "string" || xml.trim().length === 0) return;
+  indexGpxEntry(base, xml);
+  parsedSegmentsCache.delete(base);
+  cachedBundledEntries = null;
+}
+
+export function unregisterRuntimeGpxFile(filename: string): void {
+  const canonical = resolveCanonicalBundledFilename(filename);
+  if (!canonical) return;
+  bundledXmlByFilename.delete(canonical);
+  bundledFilenameLookup.delete(canonical.toLowerCase());
+  parsedSegmentsCache.delete(canonical);
+  cachedBundledEntries = null;
 }
 
 function cloneSegments(segments: Coordinate[][]): Coordinate[][] {
@@ -73,7 +116,27 @@ function resolveCanonicalBundledFilename(filename: string): string | null {
   if (!trimmed) return null;
   const base = trimmed.split(/[\\/]/).pop() ?? trimmed;
   if (bundledXmlByFilename.has(base)) return base;
-  return bundledFilenameLookup.get(base.toLowerCase()) ?? null;
+
+  const exactLower = bundledFilenameLookup.get(base.toLowerCase());
+  if (exactLower) return exactLower;
+
+  const normalized = normalizeGpxFilename(base).toLowerCase();
+  const normalizedMatch = bundledNormalizedLookup.get(normalized);
+  if (normalizedMatch) return normalizedMatch;
+
+  const stem = stripCopySuffixFromStem(base);
+  if (stem) {
+    const stemMatch = bundledStemLookup.get(stem);
+    if (stemMatch) return stemMatch;
+  }
+
+  const normalizedStem = stripCopySuffixFromStem(normalized);
+  if (normalizedStem) {
+    const stemMatch = bundledStemLookup.get(normalizedStem);
+    if (stemMatch) return stemMatch;
+  }
+
+  return null;
 }
 
 export function normalizeGpxFilename(

@@ -21,6 +21,7 @@ import {
   resolveExportRenderParams,
   type ExportBleedRenderOptions,
 } from "./exportUtils";
+import type { OverlayGradientsConfig } from "@/features/poster/domain/overlayGradient";
 
 interface LayeredSvgOptions {
   map: MaplibreMap;
@@ -33,6 +34,7 @@ interface LayeredSvgOptions {
   fontFamily?: string;
   showPosterText: boolean;
   showOverlay: boolean;
+  overlayGradients?: OverlayGradientsConfig;
   includeCredits: boolean;
   markers: MarkerItem[];
   markerIcons: MarkerIconDefinition[];
@@ -90,6 +92,7 @@ export async function createLayeredSvgBlobFromMap({
   fontFamily,
   showPosterText,
   showOverlay,
+  overlayGradients,
   includeCredits,
   markers,
   markerIcons,
@@ -181,7 +184,14 @@ export async function createLayeredSvgBlobFromMap({
         id: "fades",
         label: "Fades",
         dataUrl: canvasToDataUrl(exportWidth, exportHeight, (ctx) => {
-          applyFades(ctx, exportWidth, exportHeight, theme.ui.bg, trimRect);
+          applyFades(
+            ctx,
+            exportWidth,
+            exportHeight,
+            theme.ui.bg,
+            trimRect,
+            overlayGradients,
+          );
         }),
       });
     }

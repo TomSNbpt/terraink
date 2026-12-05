@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type maplibregl from "maplibre-gl";
 import { usePosterContext } from "@/features/poster/ui/PosterContext";
+import { useCatalog } from "@/features/db/ui/CatalogContext";
+import { useAuth } from "@/features/auth/ui/AuthContext";
+import ConfirmModal from "@/shared/ui/ConfirmModal";
 import type {
   MarkerDefaults,
   MarkerItem,
@@ -172,6 +175,13 @@ function DeleteAllMarkersModal({
 export default function MarkersSection() {
   const { state, dispatch, mapRef, effectiveTheme } = usePosterContext();
   const {
+    isItemLocked,
+    saveMarkerToDb,
+    deleteMarkerFromDb,
+    bulkMarkersInDb,
+  } = useCatalog();
+  const { user, signInWithGoogle } = useAuth();
+  const {
     form,
     markers,
     customMarkerIcons,
@@ -187,6 +197,14 @@ export default function MarkersSection() {
   >(null);
   const [expandedMarkerId, setExpandedMarkerId] = useState<string | null>(null);
   const [isDeleteAllModalOpen, setIsDeleteAllModalOpen] = useState(false);
+  const [pendingDeleteIconId, setPendingDeleteIconId] = useState<string | null>(
+    null,
+  );
+  const [pendingClearIcons, setPendingClearIcons] = useState(false);
+  const [authPromptMessage, setAuthPromptMessage] = useState<string | null>(
+    null,
+  );
+  const [markerDbError, setMarkerDbError] = useState<string | null>(null);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const lastAddedMarkerRef = useRef<{
     iconId: string;
@@ -315,6 +333,7 @@ export default function MarkersSection() {
 
   const handleUploadIcon = useCallback(
     async (file: File) => {
+      setMarkerDbError(null);
       const dataUrl = await readFileAsDataUrl(file);
       const icon = createUploadedMarkerIcon({
         label: getUploadLabel(file.name),
@@ -322,11 +341,67 @@ export default function MarkersSection() {
         tintWithMarkerColor: isSvgFile(file),
       });
 
+      if (user) {
+        try {
+          await saveMarkerToDb({
+            id: icon.id,
+            label: icon.label,
+            svgDataUrl: icon.dataUrl ?? dataUrl,
+          });
+        } catch (err) {
+          setMarkerDbError(
+            err instanceof Error
+              ? err.message
+              : "Could not save marker icon to database.",
+          );
+        }
+      }
+
       dispatch({ type: "ADD_CUSTOM_MARKER_ICON", icon });
       addMarker(icon.id);
     },
-    [addMarker, dispatch],
+    [addMarker, dispatch, saveMarkerToDb, user],
   );
+
+  const handleRequestRemoveUploadedIcon = useCallback(
+    (iconId: string) => {
+      setMarkerDbError(null);
+      if (!user) {
+        setAuthPromptMessage(
+          "Sign in with Google to delete uploaded marker icons from the database.",
+        );
+        return;
+      }
+      if (isItemLocked("markers", iconId)) {
+        setPendingDeleteIconId(iconId);
+        return;
+      }
+      void deleteMarkerFromDb(iconId, false)
+        .then(() => {
+          dispatch({ type: "REMOVE_CUSTOM_MARKER_ICON", iconId });
+        })
+        .catch((err) => {
+          setMarkerDbError(
+            err instanceof Error
+              ? err.message
+              : "Could not delete marker icon.",
+          );
+        });
+    },
+    [deleteMarkerFromDb, dispatch, isItemLocked, user],
+  );
+
+  const handleRequestClearUploadedIcons = useCallback(() => {
+    setMarkerDbError(null);
+    if (customMarkerIcons.length === 0) return;
+    if (!user) {
+      setAuthPromptMessage(
+        "Sign in with Google to delete uploaded marker icons from the database.",
+      );
+      return;
+    }
+    setPendingClearIcons(true);
+  }, [customMarkerIcons.length, user]);
 
   const markerRows = useMemo(
     () => {
@@ -476,6 +551,83 @@ export default function MarkersSection() {
         />
       ) : null}
 
+      {pendingDeleteIconId ? (
+        <ConfirmModal
+          title="Locked Marker Icon — Confirm Deletion"
+          message={`"${
+            customMarkerIcons.find((i) => i.id === pendingDeleteIconId)?.label ??
+            "This marker icon"
+          }" is LOCKED to protect against accidental deletion.\n\nConfirm permanently deleting it from the database?`}
+          confirmLabel="Delete Locked Marker"
+          cancelLabel="Cancel"
+          destructive
+          onConfirm={() => {
+            const targetId = pendingDeleteIconId;
+            setPendingDeleteIconId(null);
+            void deleteMarkerFromDb(targetId, true)
+              .then(() => {
+                dispatch({ type: "REMOVE_CUSTOM_MARKER_ICON", iconId: targetId });
+              })
+              .catch((err) => {
+                setMarkerDbError(
+                  err instanceof Error
+                    ? err.message
+                    : "Could not delete marker icon.",
+                );
+              });
+          }}
+          onCancel={() => setPendingDeleteIconId(null)}
+        />
+      ) : null}
+
+      {pendingClearIcons ? (
+        <ConfirmModal
+          title={
+            customMarkerIcons.some((i) => isItemLocked("markers", i.id))
+              ? "Locked Markers — Confirm Delete All"
+              : "Delete All Uploaded Marker Icons"
+          }
+          message={
+            customMarkerIcons.some((i) => isItemLocked("markers", i.id))
+              ? "One or more uploaded marker icons are LOCKED.\n\nConfirm permanently deleting all uploaded marker icons from the database?"
+              : "Permanently delete all uploaded marker icons from the database?"
+          }
+          confirmLabel="Delete All Icons"
+          cancelLabel="Cancel"
+          destructive
+          onConfirm={() => {
+            const ids = customMarkerIcons.map((i) => i.id);
+            setPendingClearIcons(false);
+            void bulkMarkersInDb("delete", ids, true)
+              .then(() => {
+                dispatch({ type: "CLEAR_CUSTOM_MARKER_ICONS" });
+              })
+              .catch((err) => {
+                setMarkerDbError(
+                  err instanceof Error
+                    ? err.message
+                    : "Could not delete marker icons.",
+                );
+              });
+          }}
+          onCancel={() => setPendingClearIcons(false)}
+        />
+      ) : null}
+
+      {authPromptMessage ? (
+        <ConfirmModal
+          title="Sign in required"
+          message={authPromptMessage}
+          confirmLabel="Sign in with Google"
+          cancelLabel="Cancel"
+          onConfirm={() => {
+            setAuthPromptMessage(null);
+            void signInWithGoogle();
+          }}
+          onCancel={() => setAuthPromptMessage(null)}
+        />
+      ) : null}
+
       <div className="markers-section-head">
         <p className="section-summary-label">MARKERS</p>
         <div className="markers-section-head-actions">
@@ -538,6 +690,12 @@ export default function MarkersSection() {
       </div>
 
       <div className="markers-section__content">
+        {markerDbError ? (
+          <p className="routes-section__error" role="alert">
+            {markerDbError}
+          </p>
+        ) : null}
+
         <label className="toggle-field">
           <span>Show markers</span>
           <span className="theme-switch">
@@ -558,12 +716,8 @@ export default function MarkersSection() {
             onIconClick={addMarker}
             onIconDoubleClick={handleIconDoubleClick}
             onUploadIcon={handleUploadIcon}
-            onRemoveUploadedIcon={(iconId) =>
-              dispatch({ type: "REMOVE_CUSTOM_MARKER_ICON", iconId })
-            }
-            onClearUploadedIcons={() =>
-              dispatch({ type: "CLEAR_CUSTOM_MARKER_ICONS" })
-            }
+            onRemoveUploadedIcon={handleRequestRemoveUploadedIcon}
+            onClearUploadedIcons={handleRequestClearUploadedIcons}
           />
         ) : null}
 

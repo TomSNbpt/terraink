@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePosterContext } from "@/features/poster/ui/PosterContext";
+import { useCatalog } from "@/features/db/ui/CatalogContext";
+import { useAuth } from "@/features/auth/ui/AuthContext";
 import {
   DISPLAY_PALETTE_KEYS,
   type ResolvedTheme,
@@ -15,7 +17,10 @@ import {
   captureSnapshotFromState,
   createPresetId,
 } from "@/features/presets/application/presetHelpers";
-import { cloneSnapshot } from "@/features/presets/infrastructure/presetsStorage";
+import {
+  cloneSnapshot,
+  prepareSnapshotForDb,
+} from "@/features/presets/infrastructure/presetsStorage";
 import type {
   PresetSnapshot,
   UserPreset,
@@ -27,6 +32,12 @@ interface SaveBeforeSwitchState {
   targetThemeId: string;
   suggestedName: string;
   snapshot: PresetSnapshot;
+}
+
+interface PendingLockedOverwriteState {
+  preset: UserPreset;
+  snapshot: PresetSnapshot;
+  targetThemeId: string;
 }
 
 interface ThemePickerViewProps {
@@ -66,6 +77,13 @@ export default function ThemePickerView({
     setPreviewThemeId,
     isThemeDesignDirty,
   } = usePosterContext();
+  const {
+    isItemLocked,
+    deleteThemeFromDb,
+    saveProductToDb,
+    updateProductInDb,
+  } = useCatalog();
+  const { user, signInWithGoogle } = useAuth();
 
   const [pendingDeleteThemeId, setPendingDeleteThemeId] = useState<
     string | null
@@ -77,8 +95,14 @@ export default function ThemePickerView({
   >(null);
   const [saveBeforeSwitch, setSaveBeforeSwitch] =
     useState<SaveBeforeSwitchState | null>(null);
+  const [pendingLockedOverwrite, setPendingLockedOverwrite] =
+    useState<PendingLockedOverwriteState | null>(null);
   const [isResetActiveThemeModalOpen, setIsResetActiveThemeModalOpen] =
     useState(false);
+  const [authPromptMessage, setAuthPromptMessage] = useState<string | null>(
+    null,
+  );
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const themeListRef = useRef<HTMLDivElement | null>(null);
 
@@ -223,9 +247,15 @@ export default function ThemePickerView({
 
   function handleOpenSavePresetBeforeSwitch() {
     if (!pendingSwitchThemeId) return;
+    if (!user) {
+      setPendingSwitchThemeId(null);
+      setAuthPromptMessage("Sign in with Google to save a product to the database.");
+      return;
+    }
     const targetThemeId = pendingSwitchThemeId;
     const bearing = mapRef.current ? mapRef.current.getBearing() : 0;
-    const snapshot = captureSnapshotFromState(state, bearing);
+    const pitch = mapRef.current ? mapRef.current.getPitch() : 0;
+    const snapshot = captureSnapshotFromState(state, bearing, pitch);
     const city = state.form.displayCity.trim();
     const themeName = selectedThemeOption.name.trim();
     const suggestedName =
@@ -243,38 +273,90 @@ export default function ThemePickerView({
     });
   }
 
-  function handleSaveBeforeSwitchCreate(name: string) {
+  async function handleSaveBeforeSwitchCreate(name: string) {
     if (!saveBeforeSwitch) return;
     const now = new Date().toISOString();
+    const cloned = cloneSnapshot(saveBeforeSwitch.snapshot);
     const newPreset: UserPreset = {
       id: createPresetId(),
       name,
       createdAt: now,
       updatedAt: now,
-      snapshot: cloneSnapshot(saveBeforeSwitch.snapshot),
+      snapshot: cloned,
     };
     const targetId = saveBeforeSwitch.targetThemeId;
-    dispatch({
-      type: "ADD_PRESET",
-      preset: newPreset,
-      setActive: false,
-    });
-    setSaveBeforeSwitch(null);
-    onThemeChange(targetId);
-    onThemeSwitched?.();
+    setActionError(null);
+    try {
+      const prepared = prepareSnapshotForDb(cloned);
+      await saveProductToDb({
+        id: newPreset.id,
+        name: newPreset.name,
+        snapshot: prepared.snapshot,
+        gpxAttachments: prepared.gpxAttachments,
+      });
+      dispatch({
+        type: "ADD_PRESET",
+        preset: newPreset,
+        setActive: false,
+      });
+      setSaveBeforeSwitch(null);
+      onThemeChange(targetId);
+      onThemeSwitched?.();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not save product.",
+      );
+    }
+  }
+
+  async function executeSaveBeforeSwitchOverwrite(
+    existingPreset: UserPreset,
+    snapshot: PresetSnapshot,
+    targetId: string,
+    confirmLocked: boolean,
+  ) {
+    setActionError(null);
+    try {
+      const cloned = cloneSnapshot(snapshot);
+      const prepared = prepareSnapshotForDb(cloned);
+      await updateProductInDb(
+        existingPreset.id,
+        {
+          snapshot: prepared.snapshot,
+          gpxAttachments: prepared.gpxAttachments,
+        },
+        confirmLocked,
+      );
+      dispatch({
+        type: "UPDATE_PRESET",
+        presetId: existingPreset.id,
+        snapshot: cloned,
+      });
+      setSaveBeforeSwitch(null);
+      setPendingLockedOverwrite(null);
+      onThemeChange(targetId);
+      onThemeSwitched?.();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not overwrite product.",
+      );
+    }
   }
 
   function handleSaveBeforeSwitchOverwrite(existingPreset: UserPreset) {
     if (!saveBeforeSwitch) return;
     const targetId = saveBeforeSwitch.targetThemeId;
-    dispatch({
-      type: "UPDATE_PRESET",
-      presetId: existingPreset.id,
-      snapshot: cloneSnapshot(saveBeforeSwitch.snapshot),
-    });
-    setSaveBeforeSwitch(null);
-    onThemeChange(targetId);
-    onThemeSwitched?.();
+    const snap = cloneSnapshot(saveBeforeSwitch.snapshot);
+    if (isItemLocked("products", existingPreset.id)) {
+      setSaveBeforeSwitch(null);
+      setPendingLockedOverwrite({
+        preset: existingPreset,
+        snapshot: snap,
+        targetThemeId: targetId,
+      });
+      return;
+    }
+    void executeSaveBeforeSwitchOverwrite(existingPreset, snap, targetId, false);
   }
 
   function handleConfirmDeleteSavedTheme() {
@@ -305,10 +387,14 @@ export default function ThemePickerView({
   function handleRequestDeleteBuiltin(targetId: string) {
     if (visibleThemeOptions.length <= 1) return;
     setPreviewThemeId(null);
+    if (!user) {
+      setAuthPromptMessage("Sign in with Google to delete themes from the database.");
+      return;
+    }
     setPendingDeleteBuiltinThemeId(targetId);
   }
 
-  function handleConfirmDeleteBuiltinTheme() {
+  async function handleConfirmDeleteBuiltinTheme() {
     const targetId = pendingDeleteBuiltinThemeId;
     if (!targetId) return;
 
@@ -318,16 +404,39 @@ export default function ThemePickerView({
       return;
     }
 
-    if (themeId === targetId) {
-      onThemeChange(remaining[0].id);
+    const locked = isItemLocked("themes", targetId);
+    setActionError(null);
+    try {
+      await deleteThemeFromDb(targetId, locked);
+      if (themeId === targetId) {
+        onThemeChange(remaining[0].id);
+      }
+      onDeleteBuiltinTheme(targetId);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not delete theme.",
+      );
+    } finally {
+      setPendingDeleteBuiltinThemeId(null);
     }
-
-    onDeleteBuiltinTheme(targetId);
-    setPendingDeleteBuiltinThemeId(null);
   }
+
+  const pendingDeleteBuiltinLocked = pendingDeleteBuiltinThemeId
+    ? isItemLocked("themes", pendingDeleteBuiltinThemeId)
+    : false;
+  const pendingDeleteBuiltinName = pendingDeleteBuiltinThemeId
+    ? visibleThemeOptions.find((t) => t.id === pendingDeleteBuiltinThemeId)
+        ?.name ?? "this theme"
+    : "this theme";
 
   return (
     <>
+      {actionError ? (
+        <p className="routes-section__error" role="alert">
+          {actionError}
+        </p>
+      ) : null}
+
       <ThemeSummarySection
         listRef={themeListRef}
         themeOptions={visibleThemeOptions}
@@ -359,9 +468,28 @@ export default function ThemePickerView({
           title="Save Product Before Switching"
           suggestedName={saveBeforeSwitch.suggestedName}
           existingPresets={state.presets}
-          onCreate={handleSaveBeforeSwitchCreate}
+          onCreate={(name) => void handleSaveBeforeSwitchCreate(name)}
           onOverwrite={handleSaveBeforeSwitchOverwrite}
           onCancel={() => setSaveBeforeSwitch(null)}
+        />
+      ) : null}
+
+      {pendingLockedOverwrite ? (
+        <ConfirmModal
+          title="Locked Product — Confirm Overwrite"
+          message={`"${pendingLockedOverwrite.preset.name}" is LOCKED.\n\nConfirm overwriting it before switching themes?`}
+          confirmLabel="Overwrite Locked Product"
+          cancelLabel="Cancel"
+          destructive
+          onConfirm={() =>
+            void executeSaveBeforeSwitchOverwrite(
+              pendingLockedOverwrite.preset,
+              pendingLockedOverwrite.snapshot,
+              pendingLockedOverwrite.targetThemeId,
+              true,
+            )
+          }
+          onCancel={() => setPendingLockedOverwrite(null)}
         />
       ) : null}
 
@@ -394,19 +522,40 @@ export default function ThemePickerView({
 
       {pendingDeleteBuiltinThemeId ? (
         <ConfirmModal
-          title="Delete saved theme"
-          message={`Remove "${
-            visibleThemeOptions.find(
-              (t) => t.id === pendingDeleteBuiltinThemeId,
-            )?.name ?? "this theme"
-          }" from Saved Themes? Export and save src/data/config.json in Settings to make this deletion permanent.`}
-          confirmLabel="Delete Theme"
+          title={
+            pendingDeleteBuiltinLocked
+              ? "Locked Theme — Confirm Deletion"
+              : "Delete Theme"
+          }
+          message={
+            pendingDeleteBuiltinLocked
+              ? `"${pendingDeleteBuiltinName}" is LOCKED to protect against accidental deletion.\n\nConfirm permanently deleting this theme from the database?`
+              : `Permanently delete "${pendingDeleteBuiltinName}" from the database? This cannot be undone.`
+          }
+          confirmLabel={
+            pendingDeleteBuiltinLocked ? "Delete Locked Theme" : "Delete Theme"
+          }
           cancelLabel="Cancel"
           destructive
-          onConfirm={handleConfirmDeleteBuiltinTheme}
+          onConfirm={() => void handleConfirmDeleteBuiltinTheme()}
           onCancel={() => setPendingDeleteBuiltinThemeId(null)}
+        />
+      ) : null}
+
+      {authPromptMessage ? (
+        <ConfirmModal
+          title="Sign in required"
+          message={authPromptMessage}
+          confirmLabel="Sign in with Google"
+          cancelLabel="Cancel"
+          onConfirm={() => {
+            setAuthPromptMessage(null);
+            void signInWithGoogle();
+          }}
+          onCancel={() => setAuthPromptMessage(null)}
         />
       ) : null}
     </>
   );
 }
+

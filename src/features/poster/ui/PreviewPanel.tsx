@@ -806,6 +806,7 @@ export default function PreviewPanel({
               {form.showMarkers ? (
                 <GradientFades
                   color={displayTheme.ui.bg}
+                  gradients={form.overlayGradients}
                   bleedRatioY={
                     isBleedPreviewActive ? bleedMetrics.bleedRatioY : 0
                   }

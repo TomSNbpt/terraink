@@ -6,6 +6,7 @@ import type {
 } from "@/features/markers/domain/types";
 import type { Route } from "@/features/routes/domain/types";
 import type { TrimRect } from "@/features/layout/domain/bleed";
+import type { OverlayGradientsConfig } from "./overlayGradient";
 
 export interface CanvasSize {
   width: number;
@@ -27,6 +28,7 @@ export interface ExportOptions {
   fontFamily: string;
   showPosterText: boolean;
   showOverlay?: boolean;
+  overlayGradients?: OverlayGradientsConfig;
   includeCredits?: boolean;
   markers?: MarkerItem[];
   markerIcons?: MarkerIconDefinition[];

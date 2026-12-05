@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { usePosterContext } from "@/features/poster/ui/PosterContext";
+import { useCatalog } from "@/features/db/ui/CatalogContext";
 import { useFormHandlers } from "@/features/poster/application/useFormHandlers";
 import { useLocationAutocomplete } from "@/features/location/application/useLocationAutocomplete";
 import { useCurrentLocation } from "@/features/location/application/useCurrentLocation";
@@ -79,6 +80,15 @@ export default function SettingsPanel({
 }) {
   const { state, dispatch, mapRef, selectedTheme, effectiveTheme } =
     usePosterContext();
+  const { catalogRevision } = useCatalog();
+  const reactiveThemeOptions = useMemo(
+    () => [...themeOptions],
+    [catalogRevision],
+  );
+  const reactiveLayoutGroups = useMemo(
+    () => [...layoutGroups],
+    [catalogRevision],
+  );
   const {
     handleChange,
     handleNumericFieldBlur,
@@ -266,7 +276,14 @@ export default function SettingsPanel({
               layoutControlsSlot={
                 <TypographySection
                   form={state.form}
+                  effectiveTheme={effectiveTheme}
                   onChange={handleChange}
+                  onOverlayGradientsChange={(overlayGradients) =>
+                    dispatch({
+                      type: "SET_OVERLAY_GRADIENTS",
+                      overlayGradients,
+                    })
+                  }
                   fontOptions={FONT_OPTIONS}
                 />
               }
@@ -278,8 +295,8 @@ export default function SettingsPanel({
               onCustomUnitChange={handleCustomSizeUnitChange}
               selectedTheme={selectedTheme}
               effectiveTheme={effectiveTheme}
-              themeOptions={themeOptions}
-              layoutGroups={layoutGroups}
+              themeOptions={reactiveThemeOptions}
+              layoutGroups={reactiveLayoutGroups}
               minPosterCm={MIN_POSTER_CM}
               maxPosterCm={MAX_POSTER_CM}
               customColors={state.customColors}
@@ -325,8 +342,8 @@ export default function SettingsPanel({
               onCustomUnitChange={handleCustomSizeUnitChange}
               selectedTheme={selectedTheme}
               effectiveTheme={effectiveTheme}
-              themeOptions={themeOptions}
-              layoutGroups={layoutGroups}
+              themeOptions={reactiveThemeOptions}
+              layoutGroups={reactiveLayoutGroups}
               minPosterCm={MIN_POSTER_CM}
               maxPosterCm={MAX_POSTER_CM}
               customColors={state.customColors}
@@ -367,7 +384,7 @@ export default function SettingsPanel({
               themeId={state.form.theme}
               selectedTheme={selectedTheme}
               effectiveTheme={effectiveTheme}
-              themeOptions={themeOptions}
+              themeOptions={reactiveThemeOptions}
               deletedBuiltinThemeIds={state.deletedBuiltinThemeIds}
               savedThemes={state.savedThemes}
               customColors={state.customColors}

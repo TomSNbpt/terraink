@@ -12,6 +12,7 @@ interface ThemeColorEditorProps {
   hasCustomColors: boolean;
   onResetAllColors: () => void;
   onSave: () => void;
+  onCancel?: () => void;
   onDone: () => void;
   colorTargets: ColorTarget[];
   onTargetSelect: (key: ThemeColorKey) => void;
@@ -22,6 +23,7 @@ export default function ThemeColorEditor({
   hasCustomColors,
   onResetAllColors,
   onSave,
+  onCancel,
   onDone,
   colorTargets,
   onTargetSelect,
@@ -48,6 +50,15 @@ export default function ThemeColorEditor({
           >
             Reset All
           </button>
+          {onCancel ? (
+            <button
+              type="button"
+              className="theme-edit-cancel-btn"
+              onClick={onCancel}
+            >
+              Cancel
+            </button>
+          ) : null}
           <button
             type="button"
             className="theme-edit-done-btn"

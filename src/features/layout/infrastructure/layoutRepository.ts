@@ -206,6 +206,57 @@ export const defaultLayoutId: string = layoutOptionsById[manifestDefaultId]
   ? manifestDefaultId
   : (layoutOptions[0]?.id ?? fallbackLayout.id);
 
+export function syncLayoutsFromDatabase(
+  dbLayouts: Array<{
+    id: string;
+    categoryId: string;
+    categoryName: string;
+    name: string;
+    description: string;
+    width: number;
+    height: number;
+    unit: "in" | "px" | "cm";
+    posterWidthCm: number;
+    posterHeightCm: number;
+    guides?: unknown[] | null;
+  }>,
+  _defaultId?: string,
+): void {
+  const groupMap = new Map<string, LayoutGroup>();
+  const nextOptions: Layout[] = [];
+
+  for (let i = 0; i < dbLayouts.length; i++) {
+    const item = dbLayouts[i]!;
+    const catId = item.categoryId || "custom";
+    const catName = item.categoryName || catId;
+    const normalized = normalizeLayout(
+      { id: catId, name: catName },
+      item,
+      i,
+    );
+    let group = groupMap.get(catId);
+    if (!group) {
+      group = { id: catId, name: catName, options: [] };
+      groupMap.set(catId, group);
+    }
+    group.options.push(normalized);
+    nextOptions.push(normalized);
+  }
+
+  const nextGroups = Array.from(groupMap.values()).filter(
+    (g) => g.options.length > 0,
+  );
+  layoutGroups.splice(0, layoutGroups.length, ...nextGroups);
+  layoutOptions.splice(0, layoutOptions.length, ...nextOptions);
+
+  for (const key of Object.keys(layoutOptionsById)) {
+    delete layoutOptionsById[key];
+  }
+  for (const option of nextOptions) {
+    layoutOptionsById[option.id] = option;
+  }
+}
+
 export function formatLayoutDimensions(layoutOption: Layout): string {
   if (!layoutOption) return "";
   return `${formatDecimal(layoutOption.width)} x ${formatDecimal(layoutOption.height)} ${layoutOption.unit}`;

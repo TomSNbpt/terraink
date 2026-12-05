@@ -243,7 +243,8 @@ export function buildNumberedCircleSvg(options: {
   const fillCircle = `<circle cx="50" cy="50" r="50" fill="${escapeXmlAttr(fillColor)}" />`;
 
   const textLen = labelText.length;
-  const fontSize = textLen <= 1 ? 62 : textLen === 2 ? 52 : 38;
+  const fontSize =
+    textLen <= 1 ? 62 : textLen === 2 ? 52 : textLen === 3 ? 38 : 30;
   const letterSpacing = textLen >= 2 ? ` letter-spacing="-1.5"` : "";
   const textEl = `<text x="50" y="50" dy="0.36em" text-anchor="middle" fill="${escapeXmlAttr(labelColor)}" font-family="'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif" font-size="${fmt(fontSize)}" font-weight="700"${letterSpacing}>${escapeXmlAttr(labelText)}</text>`;
 

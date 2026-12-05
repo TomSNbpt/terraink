@@ -15,6 +15,7 @@ import InstallPrompt from "@/features/install/ui/InstallPrompt";
 import { useSwipeDown } from "@/shared/hooks/useSwipeDown";
 import { CheckIcon } from "@/shared/ui/Icons";
 import { useSessionAnalytics } from "@/features/export/application/useSessionAnalytics";
+import DatabaseManagerView from "@/features/db/ui/DatabaseManagerView";
 
 function SettingsDrawer({
   mobileTab,
@@ -221,18 +222,28 @@ export default function AppShell() {
 
       <div className="desktop-left-panel">
         <div
-          className={`desktop-settings-slide${desktopPanelOpen ? " is-open" : ""}`}
+          className={`desktop-settings-slide${desktopPanelOpen && desktopTab !== "db" ? " is-open" : ""}`}
         >
           <SettingsPanel activeTab={desktopTab} />
         </div>
       </div>
 
-      <PreviewPanel desktopPanelOpen={desktopPanelOpen} />
+      <PreviewPanel desktopPanelOpen={desktopPanelOpen && desktopTab !== "db"} />
 
-      {mobileDrawerOpen ? (
+      {mobileDrawerOpen && mobileTab !== "db" ? (
         <SettingsDrawer
           mobileTab={mobileTab}
           onClose={() => setMobileDrawerOpen(false)}
+        />
+      ) : null}
+
+      {(desktopPanelOpen && desktopTab === "db") ||
+      (mobileDrawerOpen && mobileTab === "db") ? (
+        <DatabaseManagerView
+          onClose={() => {
+            setDesktopPanelOpen(false);
+            setMobileDrawerOpen(false);
+          }}
         />
       ) : null}
 

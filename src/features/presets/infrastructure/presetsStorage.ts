@@ -7,17 +7,26 @@ import {
   type UserPreset,
 } from "../domain/types";
 import type { LayoutGuide } from "@/features/layout/domain/types";
+import type { Coordinate } from "@/shared/geo/types";
 import type { Route } from "@/features/routes/domain/types";
 import {
   doesRouteMatchBundledGpx,
   getBundledGpxSegments,
   normalizeGpxFilename,
+  registerRuntimeGpxFile,
+  serializeRouteToGpxXml,
 } from "@/features/routes/infrastructure/gpxLibrary";
+import {
+  loadPresetsFromDb,
+  loadRouteTracksFromDb,
+  savePresetsToDb,
+} from "./presetDb";
 import {
   normalizeContourDensity,
   normalizeHillshadeMethod,
   normalizeTerrainExaggeration,
 } from "@/features/map/infrastructure/terrainDem";
+import { normalizeOverlayGradients } from "@/features/poster/domain/overlayGradient";
 import {
   normalizeSatelliteColorBands,
   normalizeSatelliteColorMode,
@@ -51,10 +60,32 @@ export function cloneSnapshot(snapshot: PresetSnapshot): PresetSnapshot {
   return JSON.parse(JSON.stringify(snapshot)) as PresetSnapshot;
 }
 
+function resolveTrackFromDb(
+  dbTracks: Map<string, Coordinate[][]> | undefined,
+  routeId: string | undefined,
+  rawGpxFile: string | undefined,
+  label: string | undefined,
+): Coordinate[][] | null {
+  if (!dbTracks || dbTracks.size === 0) return null;
+  if (routeId) {
+    const byId = dbTracks.get(`id:${routeId}`);
+    if (byId && byId.length > 0) return byId;
+  }
+  if (rawGpxFile) {
+    const byRaw = dbTracks.get(`file:${rawGpxFile.trim().toLowerCase()}`);
+    if (byRaw && byRaw.length > 0) return byRaw;
+    const normalized = normalizeGpxFilename(rawGpxFile, label).toLowerCase();
+    const byNorm = dbTracks.get(`file:${normalized}`);
+    if (byNorm && byNorm.length > 0) return byNorm;
+  }
+  return null;
+}
+
 function normalizeSnapshot(
   raw: unknown,
   fallbackForm: PosterForm,
   fallbackSnapshot: PresetSnapshot,
+  dbTracks?: Map<string, Coordinate[][]>,
 ): PresetSnapshot | null {
   if (!isObject(raw) || !isObject(raw.form)) {
     return null;
@@ -100,6 +131,9 @@ function normalizeSnapshot(
       : {}),
     ...(typeof rawForm.includeWater === "boolean"
       ? { includeWater: rawForm.includeWater }
+      : {}),
+    ...(typeof rawForm.includeWaterways === "boolean"
+      ? { includeWaterways: rawForm.includeWaterways }
       : {}),
     ...(typeof rawForm.includeParks === "boolean"
       ? { includeParks: rawForm.includeParks }
@@ -266,6 +300,9 @@ function normalizeSnapshot(
     ...(typeof rawForm.showMarkers === "boolean"
       ? { showMarkers: rawForm.showMarkers }
       : {}),
+    ...(rawForm.overlayGradients && typeof rawForm.overlayGradients === "object"
+      ? { overlayGradients: normalizeOverlayGradients(rawForm.overlayGradients) }
+      : {}),
     ...(typeof rawForm.showCustomMarkers === "boolean"
       ? { showCustomMarkers: rawForm.showCustomMarkers }
       : {}),
@@ -358,9 +395,13 @@ function normalizeSnapshot(
 
           const resolvedSegments = hasInlineSegments
             ? cloned.segments!
-            : rawGpxFile
-              ? getBundledGpxSegments(rawGpxFile)
-              : null;
+            : (rawGpxFile ? getBundledGpxSegments(rawGpxFile) : null) ??
+              resolveTrackFromDb(
+                dbTracks,
+                typeof cloned.id === "string" ? cloned.id : undefined,
+                rawGpxFile,
+                typeof cloned.label === "string" ? cloned.label : undefined,
+              );
 
           if (!resolvedSegments || resolvedSegments.length === 0) {
             return null;
@@ -481,6 +522,7 @@ function normalizeSnapshot(
 function normalizePreset(
   raw: unknown,
   fallbackSnapshot: PresetSnapshot,
+  dbTracks?: Map<string, Coordinate[][]>,
 ): UserPreset | null {
   if (!isObject(raw)) return null;
   if (typeof raw.id !== "string" || typeof raw.name !== "string") return null;
@@ -491,6 +533,7 @@ function normalizePreset(
     raw.snapshot,
     fallbackSnapshot.form,
     fallbackSnapshot,
+    dbTracks,
   );
   if (!snapshot) return null;
 
@@ -552,6 +595,7 @@ export function ensureDefaultPresetFirst(
 
 export function buildSeededPresets(
   fallbackSnapshot: PresetSnapshot,
+  dbTracks?: Map<string, Coordinate[][]>,
 ): UserPreset[] {
   const rawList = Array.isArray((seededPresetsManifest as { presets?: unknown }).presets)
     ? (seededPresetsManifest as { presets: unknown[] }).presets
@@ -560,7 +604,7 @@ export function buildSeededPresets(
       : [];
 
   const normalized = rawList
-    .map((item) => normalizePreset(item, fallbackSnapshot))
+    .map((item) => normalizePreset(item, fallbackSnapshot, dbTracks))
     .filter((item): item is UserPreset => item !== null);
 
   if (normalized.length === 0) {
@@ -679,6 +723,20 @@ function mergeSeededPresets(
     if (isNewerTimestamp(seeded.updatedAt, existing.updatedAt)) {
       next[existingIndex] = seeded;
       changed = true;
+    } else if (
+      existing.updatedAt === seeded.updatedAt &&
+      existing.snapshot.routes.length === 0 &&
+      seeded.snapshot.routes.length > 0
+    ) {
+      // Recover routes that were previously dropped due to GPX filename mismatch.
+      next[existingIndex] = {
+        ...existing,
+        snapshot: {
+          ...existing.snapshot,
+          routes: cloneSnapshot(seeded.snapshot).routes,
+        },
+      };
+      changed = true;
     }
   }
 
@@ -729,15 +787,128 @@ export function loadPresets(fallbackSnapshot: PresetSnapshot): UserPreset[] {
   }
 }
 
-function compactPresetsForStorage(presets: UserPreset[]): unknown[] {
+function collectMissingGpxFilenames(rawPresets: unknown[]): string[] {
+  const missing = new Set<string>();
+  for (const preset of rawPresets) {
+    if (!isObject(preset) || !isObject(preset.snapshot)) continue;
+    const routes = preset.snapshot.routes;
+    if (!Array.isArray(routes)) continue;
+    for (const item of routes) {
+      if (!isObject(item)) continue;
+      const hasInline =
+        Array.isArray(item.segments) &&
+        item.segments.some((seg) => Array.isArray(seg) && seg.length >= 2);
+      if (hasInline) continue;
+      const candidate =
+        typeof item.gpxFile === "string" && item.gpxFile.trim()
+          ? item.gpxFile.trim()
+          : typeof item.sourceFilename === "string" && item.sourceFilename.trim()
+            ? item.sourceFilename.trim()
+            : "";
+      if (candidate && !getBundledGpxSegments(candidate)) {
+        missing.add(candidate);
+      }
+    }
+  }
+  return Array.from(missing);
+}
+
+async function hydrateMissingGpxFromServer(filenames: string[]): Promise<boolean> {
+  if (typeof fetch === "undefined" || filenames.length === 0) return false;
+  let loadedAny = false;
+  await Promise.all(
+    filenames.map(async (filename) => {
+      try {
+        const res = await fetch(
+          `/api/db/gpx/${encodeURIComponent(filename)}`,
+        );
+        if (!res.ok) return;
+        const xml = await res.text();
+        if (xml.trim().length > 0) {
+          registerRuntimeGpxFile(filename, xml);
+          loadedAny = true;
+        }
+      } catch {
+        // Ignore offline/unavailable workspace server.
+      }
+    }),
+  );
+  return loadedAny;
+}
+
+export async function loadPresetsAsync(
+  fallbackSnapshot: PresetSnapshot,
+): Promise<UserPreset[] | null> {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const [dbPresetsRaw, dbTracks] = await Promise.all([
+      loadPresetsFromDb().catch(() => null),
+      loadRouteTracksFromDb().catch(() => new Map<string, Coordinate[][]>()),
+    ]);
+
+    const rawSeeded = Array.isArray(
+      (seededPresetsManifest as { presets?: unknown }).presets,
+    )
+      ? (seededPresetsManifest as { presets: unknown[] }).presets
+      : [];
+
+    const missingFilenames = collectMissingGpxFilenames([
+      ...rawSeeded,
+      ...(dbPresetsRaw ?? []),
+    ]);
+    if (missingFilenames.length > 0) {
+      await hydrateMissingGpxFromServer(missingFilenames);
+    }
+
+    const seededPresets = buildSeededPresets(fallbackSnapshot, dbTracks);
+    const dismissedSeededIds = loadDismissedSeededIds();
+
+    let sourceRaw: unknown[] | null = dbPresetsRaw;
+    if (!sourceRaw && isBrowserStorageAvailable()) {
+      const lsRaw = window.localStorage.getItem(STORAGE_KEY);
+      if (lsRaw) {
+        const parsed = JSON.parse(lsRaw);
+        if (Array.isArray(parsed)) sourceRaw = parsed;
+      }
+    }
+
+    if (!sourceRaw || sourceRaw.length === 0) {
+      return seededPresets;
+    }
+
+    const normalized = sourceRaw
+      .map((item) => normalizePreset(item, fallbackSnapshot, dbTracks))
+      .filter((item): item is UserPreset => item !== null);
+
+    if (normalized.length === 0) {
+      return seededPresets;
+    }
+
+    const { presets: merged } = mergeSeededPresets(
+      normalized,
+      seededPresets,
+      dismissedSeededIds,
+    );
+    return ensureDefaultPresetFirst(merged, fallbackSnapshot);
+  } catch {
+    return null;
+  }
+}
+
+function compactPresetsForStorage(
+  presets: UserPreset[],
+  stripAllGpxSegments = false,
+): unknown[] {
   return presets.map((preset) => {
     const routes = preset.snapshot.routes.map((route) => {
       if (route.source !== "gpx") return route;
       const gpxFilename = route.gpxFile ?? route.sourceFilename;
-      if (
-        gpxFilename &&
-        doesRouteMatchBundledGpx(gpxFilename, route.segments)
-      ) {
+      const canStrip =
+        stripAllGpxSegments ||
+        (Boolean(gpxFilename) &&
+          doesRouteMatchBundledGpx(gpxFilename, route.segments));
+      if (canStrip) {
         const canonicalFilename = normalizeGpxFilename(gpxFilename, route.label);
         const { segments: _omitted, ...rest } = route;
         return {
@@ -760,14 +931,90 @@ function compactPresetsForStorage(presets: UserPreset[]): unknown[] {
 }
 
 export function savePresets(presets: UserPreset[]): void {
+  // Persist full presets + full route geometry into IndexedDB (no 5MB limit).
+  void savePresetsToDb(presets).catch(() => {
+    // Ignore IndexedDB errors in restricted environments.
+  });
+
   if (!isBrowserStorageAvailable()) return;
   try {
     window.localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify(compactPresetsForStorage(presets)),
+      JSON.stringify(compactPresetsForStorage(presets, false)),
     );
   } catch {
-    // Ignore quota / serialization errors.
+    // Fallback: if unbundled GPX tracks exceed localStorage's ~5MB cap,
+    // store route references in localStorage while IndexedDB holds full tracks.
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(compactPresetsForStorage(presets, true)),
+      );
+    } catch {
+      // Ignore secondary quota errors.
+    }
   }
   syncDismissedSeededIds(presets);
+}
+
+export async function hydratePresetsFromDbRecords(
+  rawRecords: unknown[],
+  fallbackSnapshot: PresetSnapshot,
+): Promise<UserPreset[]> {
+  const missingFilenames = collectMissingGpxFilenames(rawRecords);
+  if (missingFilenames.length > 0) {
+    await hydrateMissingGpxFromServer(missingFilenames);
+  }
+  const dbTracks = await loadRouteTracksFromDb().catch(
+    () => new Map<string, Coordinate[][]>(),
+  );
+  const normalized = rawRecords
+    .map((item) => normalizePreset(item, fallbackSnapshot, dbTracks))
+    .filter((item): item is UserPreset => item !== null);
+  return ensureDefaultPresetFirst(normalized, fallbackSnapshot);
+}
+
+export function prepareSnapshotForDb(snapshot: PresetSnapshot): {
+  snapshot: Record<string, unknown>;
+  gpxAttachments: Array<{ filename: string; name: string; xml: string }>;
+} {
+  const cloned = cloneSnapshot(snapshot);
+  const gpxAttachments: Array<{ filename: string; name: string; xml: string }> =
+    [];
+  const seenFilenames = new Set<string>();
+
+  const serializedRoutes = cloned.routes.map((route) => {
+    if (route.source !== "gpx") {
+      return route;
+    }
+    const gpxFilename = normalizeGpxFilename(
+      route.gpxFile ?? route.sourceFilename,
+      route.label,
+    );
+    if (route.segments.length > 0 && !seenFilenames.has(gpxFilename)) {
+      seenFilenames.add(gpxFilename);
+      gpxAttachments.push({
+        filename: gpxFilename,
+        name: route.label || gpxFilename.replace(/\.gpx$/i, ""),
+        xml: serializeRouteToGpxXml(
+          route.label || gpxFilename.replace(/\.gpx$/i, ""),
+          route.segments,
+        ),
+      });
+    }
+    const { segments: _omitted, ...rest } = route;
+    return {
+      ...rest,
+      sourceFilename: gpxFilename,
+      gpxFile: gpxFilename,
+    };
+  });
+
+  return {
+    snapshot: {
+      ...cloned,
+      routes: serializedRoutes,
+    },
+    gpxAttachments,
+  };
 }

@@ -324,12 +324,53 @@ export const defaultThemeName = themeNames.includes(preferredDefaultThemeName)
   ? preferredDefaultThemeName
   : (themeNames[0] ?? preferredDefaultThemeName);
 
+export function syncThemesFromDatabase(
+  dbThemes: Array<{
+    id: string;
+    name: string;
+    description: string;
+    colors: unknown;
+  }>,
+): void {
+  for (const key of Object.keys(themesByName)) {
+    delete themesByName[key];
+  }
+  const nextNames: string[] = [];
+  const nextOptions: ThemeOption[] = [];
+
+  for (const item of dbThemes) {
+    if (!item.id) continue;
+    const rawColors = isObject(item.colors) ? item.colors : {};
+    const themeObj: ThemeObject = {
+      name: item.name,
+      description: item.description,
+      ui: isObject(rawColors.ui) ? rawColors.ui : {},
+      map: isObject(rawColors.map) ? rawColors.map : {},
+    };
+    themesByName[item.id] = themeObj;
+    nextNames.push(item.id);
+    nextOptions.push({
+      id: item.id,
+      name: item.name,
+      description: item.description,
+      palette: getThemePalette(themeObj),
+    });
+  }
+
+  themeNames.splice(0, themeNames.length, ...nextNames);
+  themeOptions.splice(0, themeOptions.length, ...nextOptions);
+}
+
 export function getTheme(themeName: string): ResolvedTheme {
   if (themesByName[themeName]) {
     return normalizeTheme(themesByName[themeName]);
   }
   if (defaultThemeName && themesByName[defaultThemeName]) {
     return normalizeTheme(themesByName[defaultThemeName]);
+  }
+  const firstId = themeNames[0];
+  if (firstId && themesByName[firstId]) {
+    return normalizeTheme(themesByName[firstId]);
   }
   return normalizeTheme(fallbackTheme);
 }

@@ -29,6 +29,7 @@ export async function compositeExport(
     fontFamily,
     showPosterText = true,
     showOverlay = true,
+    overlayGradients,
     includeCredits = true,
     markers = [],
     markerIcons = [],
@@ -55,7 +56,7 @@ export async function compositeExport(
 
   // 2. Gradient fades
   if (showOverlay) {
-    applyFades(ctx, width, height, theme.ui.bg, trimRect);
+    applyFades(ctx, width, height, theme.ui.bg, trimRect, overlayGradients);
   }
 
   // 3. Routes (below markers)

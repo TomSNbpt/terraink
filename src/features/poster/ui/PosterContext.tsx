@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useReducer,
@@ -8,6 +9,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import {
+  DEFAULT_OVERLAY_GRADIENTS,
+  cloneOverlayGradients,
+} from "../domain/overlayGradient";
 import {
   posterReducer,
   type PosterState,
@@ -82,9 +87,11 @@ import {
 import type { PresetSnapshot } from "@/features/presets/domain/types";
 import {
   cloneSnapshot,
+  hydratePresetsFromDbRecords,
   loadPresets,
   savePresets,
 } from "@/features/presets/infrastructure/presetsStorage";
+import { useCatalog } from "@/features/db/ui/CatalogContext";
 
 /* ────── Default form (moved from appConfig) ────── */
 
@@ -136,6 +143,7 @@ export const DEFAULT_FORM: PosterForm = {
   includeLandcover: true,
   includeBuildings: false,
   includeWater: true,
+  includeWaterways: false,
   includeParks: true,
   includeAeroway: true,
   includePlaceNames: false,
@@ -175,6 +183,7 @@ export const DEFAULT_FORM: PosterForm = {
   satelliteColorBands: DEFAULT_SATELLITE_COLOR_BANDS,
   satelliteSaturation: DEFAULT_SATELLITE_SATURATION,
   showMarkers: true,
+  overlayGradients: cloneOverlayGradients(DEFAULT_OVERLAY_GRADIENTS),
   showCustomMarkers: true,
   showRoutes: true,
   ...COLOR_ADJUST_DEFAULTS,
@@ -312,6 +321,13 @@ const PosterContext = createContext<PosterContextValue | null>(null);
 /* ────── Provider ────── */
 
 export function PosterProvider({ children }: { children: ReactNode }) {
+  const {
+    catalogLoaded,
+    catalogRevision,
+    dbProducts,
+    dbMarkers,
+    dbSettings,
+  } = useCatalog();
   const [state, dispatch] = useReducer(
     posterReducer,
     undefined,
@@ -324,6 +340,7 @@ export function PosterProvider({ children }: { children: ReactNode }) {
   const hasLoadedCustomIconsRef = useRef(false);
   const initialUserDefaultsRef = useRef(state.userDefaults);
   const initialPresetsRef = useRef(state.presets);
+  const lastSyncedBleedRef = useRef<number | null>(null);
 
   // The map opens on the DEFAULT preset coordinates. Reading the visitor's
   // position here would raise a permission prompt nobody asked for, so
@@ -343,7 +360,7 @@ export function PosterProvider({ children }: { children: ReactNode }) {
       };
     }
     return getTheme(state.form.theme);
-  }, [state.form.theme, state.savedThemes]);
+  }, [state.form.theme, state.savedThemes, catalogRevision]);
 
   const baseTheme = useMemo(() => {
     if (Object.keys(state.customColors).length === 0) {
@@ -496,6 +513,55 @@ export function PosterProvider({ children }: { children: ReactNode }) {
   }, [state.themeDesigner]);
 
   useEffect(() => {
+    if (!catalogLoaded) return;
+    let isCancelled = false;
+
+    void hydratePresetsFromDbRecords(
+      dbProducts,
+      createFallbackPresetSnapshot(),
+    )
+      .then((hydratedPresets) => {
+        if (isCancelled) return;
+        dispatch({
+          type: "SET_PRESETS",
+          presets: hydratedPresets,
+          syncActiveRoutesIfEmpty: true,
+        });
+      })
+      .catch(() => {
+        // Keep current presets if hydration fails.
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [catalogLoaded, catalogRevision, dbProducts, dispatch]);
+
+  useEffect(() => {
+    if (!catalogLoaded) return;
+    const mappedIcons = dbMarkers.map((item) => ({
+      id: item.id,
+      label: item.label,
+      source: "custom" as const,
+      kind: "image" as const,
+      dataUrl: item.svgDataUrl,
+      tintWithMarkerColor: false,
+    }));
+    hasLoadedCustomIconsRef.current = true;
+    dispatch({ type: "SET_CUSTOM_MARKER_ICONS", icons: mappedIcons });
+  }, [catalogLoaded, dbMarkers, dispatch]);
+
+  useEffect(() => {
+    if (!catalogLoaded) return;
+    if (lastSyncedBleedRef.current === dbSettings.bleedInches) return;
+    lastSyncedBleedRef.current = dbSettings.bleedInches;
+    dispatch({
+      type: "SET_BLEED_INCHES",
+      bleedInches: dbSettings.bleedInches,
+    });
+  }, [catalogLoaded, dbSettings.bleedInches, dispatch]);
+
+  useEffect(() => {
     if (state.presets === initialPresetsRef.current) return;
     savePresets(state.presets);
   }, [state.presets]);
@@ -511,6 +577,7 @@ export function PosterProvider({ children }: { children: ReactNode }) {
         includeLandcover: state.form.includeLandcover,
         includeBuildings: state.form.includeBuildings,
         includeWater: state.form.includeWater,
+        includeWaterways: state.form.includeWaterways,
         includeParks: state.form.includeParks,
         includeAeroway: state.form.includeAeroway,
         includePlaceNames: state.form.includePlaceNames,
@@ -556,6 +623,7 @@ export function PosterProvider({ children }: { children: ReactNode }) {
       state.form.includeLandcover,
       state.form.includeBuildings,
       state.form.includeWater,
+      state.form.includeWaterways,
       state.form.includeParks,
       state.form.includeAeroway,
       state.form.includePlaceNames,
@@ -604,6 +672,7 @@ export function PosterProvider({ children }: { children: ReactNode }) {
       includeLandcover: state.form.includeLandcover,
       includeBuildings: state.form.includeBuildings,
       includeWater: state.form.includeWater,
+      includeWaterways: state.form.includeWaterways,
       includeParks: state.form.includeParks,
       includeAeroway: state.form.includeAeroway,
       includePlaceNames: state.form.includePlaceNames,
@@ -650,6 +719,7 @@ export function PosterProvider({ children }: { children: ReactNode }) {
     state.form.includeLandcover,
     state.form.includeBuildings,
     state.form.includeWater,
+    state.form.includeWaterways,
     state.form.includeParks,
     state.form.includeAeroway,
     state.form.includePlaceNames,

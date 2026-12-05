@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { HexColorPicker } from "react-colorful";
 import { normalizeHexColor, toUniqueHexColors } from "@/shared/utils/color";
+import { EyedropperIcon } from "@/shared/ui/Icons";
+import { useEyedropper } from "@/features/theme/ui/EyedropperContext";
 
 const FULL_SIX_DIGIT_HEX_INPUT = /^#?[0-9a-fA-F]{6}$/;
 
@@ -11,6 +13,7 @@ interface ColorPickerProps {
   onChange: (color: string) => void;
   onResetColor: () => void;
   canResetColor?: boolean;
+  eyedropperLabel?: string;
 }
 
 export default function ColorPicker({
@@ -20,7 +23,12 @@ export default function ColorPicker({
   onChange,
   onResetColor,
   canResetColor = true,
+  eyedropperLabel,
 }: ColorPickerProps) {
+  const pickerSourceId = useId();
+  const { activeSourceId, startEyedropper, cancelEyedropper } = useEyedropper();
+  const isEyedropperActive = activeSourceId === pickerSourceId;
+
   const suggestionList = useMemo(
     () => toUniqueHexColors(suggestedColors).slice(0, 10),
     [suggestedColors],
@@ -57,6 +65,12 @@ export default function ColorPicker({
       setShowMoreColors(false);
     }
   }, [additionalList]);
+
+  useEffect(() => {
+    return () => {
+      cancelEyedropper(pickerSourceId);
+    };
+  }, [cancelEyedropper, pickerSourceId]);
 
   function handlePresetClick(color: string) {
     isHexFocusedRef.current = false;
@@ -132,6 +146,25 @@ export default function ColorPicker({
     onResetColor();
   }
 
+  function handleEyedropperClick() {
+    if (isEyedropperActive) {
+      cancelEyedropper(pickerSourceId);
+      return;
+    }
+
+    startEyedropper({
+      sourceId: pickerSourceId,
+      label: eyedropperLabel,
+      onPick: (pickedHex) => {
+        const normalized = normalizeHexColor(pickedHex);
+        if (!normalized) return;
+        isHexFocusedRef.current = false;
+        setHexInput(normalized);
+        onChange(normalized);
+      },
+    });
+  }
+
   return (
     <div className="color-picker-popup">
       <div className="color-preset-grid">
@@ -174,22 +207,41 @@ export default function ColorPicker({
           <HexColorPicker color={normalizedCurrentColor} onChange={handlePickerChange} />
         </div>
 
-        <label className="color-field-label color-hex-only-field">
-          Hex
-          <input
-            type="text"
-            className="color-hex-input"
-            value={hexInput}
-            onChange={handleHexInput}
-            onFocus={handleHexFocus}
-            onBlur={handleHexBlur}
-            onKeyDown={handleHexKeyDown}
-            maxLength={16}
-            spellCheck={false}
-            autoComplete="off"
-          />
-        </label>
+        <div className="color-hex-row">
+          <label className="color-field-label color-hex-only-field">
+            Hex
+            <input
+              type="text"
+              className="color-hex-input"
+              value={hexInput}
+              onChange={handleHexInput}
+              onFocus={handleHexFocus}
+              onBlur={handleHexBlur}
+              onKeyDown={handleHexKeyDown}
+              maxLength={16}
+              spellCheck={false}
+              autoComplete="off"
+            />
+          </label>
+          <button
+            type="button"
+            className={`color-eyedropper-btn${isEyedropperActive ? " is-active" : ""}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={handleEyedropperClick}
+            aria-label={
+              eyedropperLabel
+                ? `Pick ${eyedropperLabel} color from map`
+                : "Pick color from map"
+            }
+            aria-pressed={isEyedropperActive}
+            title="Pick color from map"
+          >
+            <EyedropperIcon aria-hidden="true" />
+            <span>Pick</span>
+          </button>
+        </div>
       </div>
     </div>
   );
 }
+

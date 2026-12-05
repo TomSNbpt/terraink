@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import { useCatalog } from "@/features/db/ui/CatalogContext";
 import ThemeCard from "./ThemeCard";
 import {
   DISPLAY_PALETTE_KEYS,
@@ -46,6 +47,7 @@ export default function ThemeSummarySection({
   savedThemes,
   onDeleteSavedTheme,
 }: ThemeSummarySectionProps) {
+  const { isItemLocked } = useCatalog();
   const canDeleteSavedConfigTheme = themeOptions.length > 1;
 
   function buildCardTitle(isSelected: boolean): string {
@@ -68,8 +70,8 @@ export default function ThemeSummarySection({
         {savedThemes.length === 0 ? (
           <div className="saved-themes-empty" role="status">
             <p className="saved-themes-empty-text">
-              Themes customized during this session appear here until exported
-              to config.json.
+              Session-only themes appear here when working signed out. Sign in
+              to save themes directly to the database.
             </p>
           </div>
         ) : (
@@ -131,6 +133,7 @@ export default function ThemeSummarySection({
                     : undefined
                 }
                 isPreviewing={previewThemeId === themeOption.id}
+                isLocked={isItemLocked("themes", themeOption.id)}
                 title={buildCardTitle(isSelected)}
                 onPreviewStart={
                   !isSelected ? () => onPreviewStart(themeOption.id) : undefined

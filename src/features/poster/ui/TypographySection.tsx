@@ -1,24 +1,31 @@
 import { useCallback, useRef } from "react";
 import { ensureFont } from "@/core/services";
 import type { PosterForm } from "@/features/poster/application/posterReducer";
+import type { ResolvedTheme } from "@/features/theme/domain/types";
+import type { OverlayGradientsConfig } from "@/features/poster/domain/overlayGradient";
 import type { FontOption } from "@/core/config";
 import {
   PLACEHOLDER_EXAMPLE_CITY,
   PLACEHOLDER_EXAMPLE_COUNTRY,
 } from "@/features/location/ui/constants";
+import OverlayGradientEditor from "./OverlayGradientEditor";
 
 interface TypographySectionProps {
   form: PosterForm;
+  effectiveTheme: ResolvedTheme;
   onChange: (
     event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ) => void;
+  onOverlayGradientsChange: (next: OverlayGradientsConfig) => void;
   fontOptions: FontOption[];
 }
 
 
 export default function TypographySection({
   form,
+  effectiveTheme,
   onChange,
+  onOverlayGradientsChange,
   fontOptions,
 }: TypographySectionProps) {
   const previewsRequested = useRef(false);
@@ -66,6 +73,14 @@ export default function TypographySection({
             <span className="theme-switch-track" aria-hidden="true" />
           </span>
         </label>
+
+        {form.showMarkers ? (
+          <OverlayGradientEditor
+            value={form.overlayGradients}
+            effectiveTheme={effectiveTheme}
+            onChange={onOverlayGradientsChange}
+          />
+        ) : null}
 
         <div className="field-grid keep-two-mobile">
           <label>

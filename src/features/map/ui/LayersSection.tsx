@@ -39,6 +39,8 @@ import {
   type RoadPathStyle,
 } from "@/features/map/infrastructure/maplibreStyle";
 import { normalizeHexColor } from "@/shared/utils/color";
+import { EyedropperIcon } from "@/shared/ui/Icons";
+import { useEyedropper } from "@/features/theme/ui/EyedropperContext";
 import MapDimensionFields from "./MapDimensionFields";
 
 interface LayerForm {
@@ -48,6 +50,7 @@ interface LayerForm {
   includeLandcover: boolean;
   includeBuildings: boolean;
   includeWater: boolean;
+  includeWaterways: boolean;
   includeParks: boolean;
   includeAeroway: boolean;
   includePlaceNames: boolean;
@@ -113,6 +116,36 @@ export default function LayersSection({
     () => deriveTerrainColors(effectiveTheme),
     [effectiveTheme],
   );
+  const { activeSourceId, startEyedropper, cancelEyedropper } = useEyedropper();
+
+  const handleTerrainEyedropper = useCallback(
+    (fieldName: "hillshadeShadowColor" | "hillshadeHighlightColor" | "contourColor", label: string) => {
+      const sourceId = `layers:${fieldName}`;
+      if (activeSourceId === sourceId) {
+        cancelEyedropper(sourceId);
+        return;
+      }
+      startEyedropper({
+        sourceId,
+        label,
+        onPick: (pickedHex) => {
+          const normalized = normalizeHexColor(pickedHex);
+          if (normalized) {
+            onSetField(fieldName, normalized);
+          }
+        },
+      });
+    },
+    [activeSourceId, cancelEyedropper, onSetField, startEyedropper],
+  );
+
+  useEffect(() => {
+    return () => {
+      cancelEyedropper("layers:hillshadeShadowColor");
+      cancelEyedropper("layers:hillshadeHighlightColor");
+      cancelEyedropper("layers:contourColor");
+    };
+  }, [cancelEyedropper]);
 
   const [localTerrainExaggeration, setLocalTerrainExaggeration] = useState(
     form.terrainExaggeration,
@@ -382,6 +415,18 @@ export default function LayersSection({
             type="checkbox"
             name="includeWater"
             checked={Boolean(form.includeWater)}
+            onChange={onChange}
+          />
+          <span className="theme-switch-track" aria-hidden="true" />
+        </span>
+      </label>
+      <label className="toggle-field">
+        <span>Show waterways</span>
+        <span className="theme-switch">
+          <input
+            type="checkbox"
+            name="includeWaterways"
+            checked={Boolean(form.includeWaterways)}
             onChange={onChange}
           />
           <span className="theme-switch-track" aria-hidden="true" />
@@ -884,6 +929,21 @@ export default function LayersSection({
                       {hasCustomShadow ? activeShadowColor.toUpperCase() : "Auto"}
                     </span>
                   </label>
+                  <button
+                    type="button"
+                    className={`terrain-color-eyedropper-btn${activeSourceId === "layers:hillshadeShadowColor" ? " is-active" : ""}`}
+                    onClick={() =>
+                      handleTerrainEyedropper(
+                        "hillshadeShadowColor",
+                        "Shadow",
+                      )
+                    }
+                    title="Pick shadow color from map"
+                    aria-label="Pick shadow color from map"
+                    aria-pressed={activeSourceId === "layers:hillshadeShadowColor"}
+                  >
+                    <EyedropperIcon aria-hidden="true" />
+                  </button>
                   {hasCustomShadow ? (
                     <button
                       type="button"
@@ -918,6 +978,21 @@ export default function LayersSection({
                         : "Auto"}
                     </span>
                   </label>
+                  <button
+                    type="button"
+                    className={`terrain-color-eyedropper-btn${activeSourceId === "layers:hillshadeHighlightColor" ? " is-active" : ""}`}
+                    onClick={() =>
+                      handleTerrainEyedropper(
+                        "hillshadeHighlightColor",
+                        "Highlight",
+                      )
+                    }
+                    title="Pick highlight color from map"
+                    aria-label="Pick highlight color from map"
+                    aria-pressed={activeSourceId === "layers:hillshadeHighlightColor"}
+                  >
+                    <EyedropperIcon aria-hidden="true" />
+                  </button>
                   {hasCustomHighlight ? (
                     <button
                       type="button"
@@ -1008,6 +1083,18 @@ export default function LayersSection({
                       : "Auto"}
                   </span>
                 </label>
+                <button
+                  type="button"
+                  className={`terrain-color-eyedropper-btn${activeSourceId === "layers:contourColor" ? " is-active" : ""}`}
+                  onClick={() =>
+                    handleTerrainEyedropper("contourColor", "Contour line")
+                  }
+                  title="Pick contour line color from map"
+                  aria-label="Pick contour line color from map"
+                  aria-pressed={activeSourceId === "layers:contourColor"}
+                >
+                  <EyedropperIcon aria-hidden="true" />
+                </button>
                 {hasCustomContourColor ? (
                   <button
                     type="button"

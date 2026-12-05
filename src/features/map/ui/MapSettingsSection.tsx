@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePosterContext } from "@/features/poster/ui/PosterContext";
+import { useCatalog } from "@/features/db/ui/CatalogContext";
+import { useAuth } from "@/features/auth/ui/AuthContext";
 import {
   createCustomLayoutOption,
   defaultLayoutId,
@@ -41,6 +43,7 @@ interface MapSettingsForm {
   customSizeUnit?: CustomSizeUnit;
   includeBuildings: boolean;
   includeWater: boolean;
+  includeWaterways?: boolean;
   includeParks: boolean;
   includeAeroway: boolean;
   includeRail: boolean;
@@ -112,6 +115,14 @@ export default function MapSettingsSection({
   onClearThemeDesigner,
 }: MapSettingsSectionProps) {
   const { state, dispatch } = usePosterContext();
+  const {
+    isItemLocked,
+    saveLayoutToDb,
+    deleteLayoutFromDb,
+    saveThemeToDb,
+    dbLayouts,
+  } = useCatalog();
+  const { user, signInWithGoogle } = useAuth();
 
   const [isThemeDesignerOpen, setIsThemeDesignerOpen] = useState(false);
   const [isTemplatePickerOpen, setIsTemplatePickerOpen] = useState(false);
@@ -121,6 +132,10 @@ export default function MapSettingsSection({
   );
   const [pendingDeleteTemplate, setPendingDeleteTemplate] =
     useState<Layout | null>(null);
+  const [authPromptMessage, setAuthPromptMessage] = useState<string | null>(
+    null,
+  );
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const layoutGroupsRef = useRef<HTMLDivElement | null>(null);
 
@@ -182,7 +197,7 @@ export default function MapSettingsSection({
     return () => window.cancelAnimationFrame(frameId);
   }, [isTemplatePickerOpen, isCreatingTemplate]);
 
-  function handleSaveGeneratedTheme(
+  async function handleSaveGeneratedTheme(
     generatedTheme: GeneratedTheme,
     name: string,
     description: string,
@@ -194,10 +209,34 @@ export default function MapSettingsSection({
         roads: { ...generatedTheme.colors.map.roads },
       },
     };
+    const slug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 48);
     const id =
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? `saved-${crypto.randomUUID()}`
-        : `saved-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      slug
+        ? `${slug}_${Math.random().toString(36).slice(2, 6)}`
+        : `saved-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    if (user) {
+      setActionError(null);
+      try {
+        const saved = await saveThemeToDb({
+          id,
+          name,
+          description,
+          colors: colorsSnapshot,
+        });
+        onMarkGeneratedThemeSaved(generatedTheme.id, saved.id);
+        return;
+      } catch (err) {
+        setActionError(
+          err instanceof Error ? err.message : "Could not save theme.",
+        );
+      }
+    }
+
     const newTheme: SavedTheme = {
       id,
       name,
@@ -225,14 +264,55 @@ export default function MapSettingsSection({
     setIsTemplatePickerOpen(false);
   }
 
-  function handleCreateCustomTemplate(template: CustomTemplate) {
-    dispatch({ type: "ADD_CUSTOM_TEMPLATE", template });
-    setIsCreatingTemplate(false);
+  async function handleCreateCustomTemplate(template: CustomTemplate) {
+    if (!user) {
+      setAuthPromptMessage("Sign in with Google to save new layouts to the database.");
+      return;
+    }
+    setActionError(null);
+    try {
+      await saveLayoutToDb({
+        id: template.id,
+        categoryId: template.categoryId || "custom",
+        categoryName: template.categoryName || "Custom",
+        name: template.name,
+        description: template.description ?? "",
+        width: template.width,
+        height: template.height,
+        unit: template.unit,
+        posterWidthCm: template.widthCm,
+        posterHeightCm: template.heightCm,
+        guides: null,
+      });
+      setIsCreatingTemplate(false);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not save layout.",
+      );
+    }
   }
 
-  function handleConfirmDeleteTemplate() {
+  async function handleConfirmDeleteTemplate() {
     if (!pendingDeleteTemplate) return;
     const templateId = pendingDeleteTemplate.id;
+    const inDb = dbLayouts.some((l) => l.id === templateId);
+    if (inDb) {
+      if (!user) {
+        setPendingDeleteTemplate(null);
+        setAuthPromptMessage("Sign in with Google to delete layouts from the database.");
+        return;
+      }
+      setActionError(null);
+      try {
+        await deleteLayoutFromDb(templateId, isItemLocked("layouts", templateId));
+      } catch (err) {
+        setActionError(
+          err instanceof Error ? err.message : "Could not delete layout.",
+        );
+        setPendingDeleteTemplate(null);
+        return;
+      }
+    }
     if (form.layout === templateId) {
       onLayoutChange(defaultLayoutId);
     }
@@ -316,25 +396,59 @@ export default function MapSettingsSection({
 
       {pendingDeleteTemplate ? (
         <ConfirmModal
-          title="Delete Template"
-          message={`Delete custom template "${pendingDeleteTemplate.name}"? This cannot be undone.`}
-          confirmLabel="Delete Template"
+          title={
+            isItemLocked("layouts", pendingDeleteTemplate.id)
+              ? "Locked Layout — Confirm Deletion"
+              : "Delete Template"
+          }
+          message={
+            isItemLocked("layouts", pendingDeleteTemplate.id)
+              ? `"${pendingDeleteTemplate.name}" is LOCKED to protect against accidental deletion.\n\nConfirm permanently deleting this layout?`
+              : `Delete template "${pendingDeleteTemplate.name}"? This cannot be undone.`
+          }
+          confirmLabel={
+            isItemLocked("layouts", pendingDeleteTemplate.id)
+              ? "Delete Locked Layout"
+              : "Delete Template"
+          }
           cancelLabel="Cancel"
           destructive
-          onConfirm={handleConfirmDeleteTemplate}
+          onConfirm={() => void handleConfirmDeleteTemplate()}
           onCancel={() => setPendingDeleteTemplate(null)}
+        />
+      ) : null}
+
+      {authPromptMessage ? (
+        <ConfirmModal
+          title="Sign in required"
+          message={authPromptMessage}
+          confirmLabel="Sign in with Google"
+          cancelLabel="Cancel"
+          onConfirm={() => {
+            setAuthPromptMessage(null);
+            void signInWithGoogle();
+          }}
+          onCancel={() => setAuthPromptMessage(null)}
         />
       ) : null}
 
       <div className="map-settings-layout-part">
         <h2>Layout</h2>
 
+        {actionError ? (
+          <p className="routes-section__error" role="alert">
+            {actionError}
+          </p>
+        ) : null}
+
         {isTemplatePickerOpen ? (
           isCreatingTemplate ? (
             <CreateTemplateForm
               layoutGroups={mergedLayoutGroups}
               existingTemplateIds={existingTemplateIds}
-              onCreateTemplate={handleCreateCustomTemplate}
+              onCreateTemplate={(template) =>
+                void handleCreateCustomTemplate(template)
+              }
               onCancel={() => setIsCreatingTemplate(false)}
             />
           ) : (

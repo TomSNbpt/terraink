@@ -9,6 +9,7 @@ import {
   ColorIcon,
   SettingsIcon,
   PresetsIcon,
+  DatabaseIcon,
 } from "./Icons";
 
 export type MobileTab =
@@ -21,6 +22,7 @@ export type MobileTab =
   | "markers"
   | "routes"
   | "presets"
+  | "db"
   | "settings";
 
 const tabs: {
@@ -37,6 +39,7 @@ const tabs: {
   { id: "markers", label: "Markers", Icon: MarkersIcon },
   { id: "routes", label: "Routes", Icon: RouteIcon },
   { id: "presets", label: "Products", Icon: PresetsIcon },
+  { id: "db", label: "DB", Icon: DatabaseIcon },
 ];
 
 interface MobileNavBarProps {

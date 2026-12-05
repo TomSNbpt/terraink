@@ -258,11 +258,16 @@ export default defineConfig({
   optimizeDeps: {
     include: [
       "react",
+      "react/jsx-runtime",
+      "react/jsx-dev-runtime",
       "react-dom",
       "react-dom/client",
       "react-dom/server",
       "react-colorful",
       "maplibre-gl",
+      "maplibre-contour",
+      "firebase/app",
+      "firebase/auth",
       "react-markdown",
       "rehype-sanitize",
       "remark-breaks",
@@ -274,6 +279,7 @@ export default defineConfig({
       "react-icons/go",
       "react-icons/io",
       "react-icons/io5",
+      "react-icons/lu",
       "react-icons/md",
       "react-icons/si",
       "react-icons/sl",
@@ -320,6 +326,7 @@ export default defineConfig({
     },
   },
   resolve: {
+    dedupe: ["react", "react-dom"],
     alias: {
       "@": path.resolve(__dirname, "src"),
     },
