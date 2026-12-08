@@ -9,14 +9,20 @@ import type {
 import { projectMarkerToCanvas } from "@/features/markers/infrastructure/projection";
 import type { Route } from "@/features/routes/domain/types";
 import {
+  getRouteMileMarkerInterval,
   routeEndpoints,
   routeFinishApproachPoint,
   routeMileMarkers,
+  type RouteDistanceUnit,
 } from "@/features/routes/infrastructure/helpers";
 import {
+  createMaplibre3dRouteProjector,
+  densifyRoutesFor3dTerrain,
   hasNative3dRouteLayers,
   isLngLatOccludedByTerrain,
+  stripMaplibre3dRoutes,
 } from "@/features/routes/infrastructure/maplibre3dRoutes";
+import { drawRoutesWithProjector } from "@/features/routes/infrastructure/rendering";
 import type { ExportPointProjector } from "@/features/poster/domain/types";
 import {
   settleLiveMapForExport,
@@ -34,11 +40,15 @@ export interface CapturedMapResult {
   markerSizeScale: number;
   projectPoint?: ExportPointProjector;
   routesRenderedInMap: boolean;
+  routesOverlayCanvas?: HTMLCanvasElement;
 }
 
 export interface CaptureMapOverlayContext {
   routes?: Route[];
   markers?: MarkerItem[];
+  distanceUnit?: RouteDistanceUnit;
+  /** Strip native 3D route layers from base map so routes composite above overlay gradients. */
+  excludeRoutesFromMap?: boolean;
 }
 
 function coordKey(lat: number, lon: number): string {
@@ -73,15 +83,21 @@ export async function captureMapAsCanvas(
     markerSizeScale,
   } = resolveExportRenderParams(map, exportWidth, exportHeight, bleedOptions);
 
+  const excludeRoutesFromMap = Boolean(overlayContext?.excludeRoutesFromMap);
+  const exportStyle = excludeRoutesFromMap
+    ? stripMaplibre3dRoutes(style)
+    : style;
   const routesRenderedInMap =
-    Boolean(style.terrain) && hasNative3dRouteLayers(style);
+    !excludeRoutesFromMap &&
+    Boolean(exportStyle.terrain) &&
+    hasNative3dRouteLayers(exportStyle);
 
   const offscreenContainer = createOffscreenContainer(renderWidth, renderHeight);
   document.body.appendChild(offscreenContainer);
 
   const exportMap = new maplibregl.Map({
     container: offscreenContainer,
-    style,
+    style: exportStyle,
     center: [center.lng, center.lat],
     zoom,
     pitch,
@@ -149,11 +165,15 @@ export async function captureMapAsCanvas(
           }
         }
         if (route.showMileMarkers) {
-          for (const milePt of routeMileMarkers(route)) {
+          for (const milePt of routeMileMarkers(
+            route,
+            getRouteMileMarkerInterval(route),
+            overlayContext.distanceUnit ?? "ft",
+          )) {
             recordPoint(milePt.lat, milePt.lon, true);
           }
         }
-        if (!routesRenderedInMap || route.separateOverlaps) {
+        if (route.separateOverlaps) {
           for (const segment of route.segments) {
             for (const pt of segment) {
               recordPoint(pt.lat, pt.lon, false);
@@ -171,6 +191,35 @@ export async function captureMapAsCanvas(
         const fallback = projectMarkerToCanvas(lat, lon, markerProjection);
         return { x: fallback.x * markerScaleX, y: fallback.y * markerScaleY };
       };
+    }
+
+    let routesOverlayCanvas: HTMLCanvasElement | undefined;
+    const visibleExportRoutes = (overlayContext?.routes ?? []).filter(
+      (route) => route.visible && route.segments.length > 0,
+    );
+    if (!routesRenderedInMap && has3dOrTilt && visibleExportRoutes.length > 0) {
+      const rCanvas = document.createElement("canvas");
+      rCanvas.width = exportWidth;
+      rCanvas.height = exportHeight;
+      const rCtx = rCanvas.getContext("2d");
+      if (rCtx) {
+        const widthScale = ((markerScaleX + markerScaleY) / 2) * markerSizeScale;
+        const densified = Boolean(exportMap.getTerrain())
+          ? densifyRoutesFor3dTerrain(visibleExportRoutes, exportMap, {
+              maxEdgePx: 12,
+            })
+          : visibleExportRoutes;
+        const routeProjector = createMaplibre3dRouteProjector(exportMap, {
+          scaleX: markerScaleX,
+          scaleY: markerScaleY,
+          viewportWidth: exportWidth,
+          viewportHeight: exportHeight,
+          checkOcclusion: Boolean(exportMap.getTerrain()),
+          occlusionStridePx: 4,
+        });
+        drawRoutesWithProjector(rCtx, densified, routeProjector, { widthScale });
+        routesOverlayCanvas = rCanvas;
+      }
     }
 
     const glCanvas = exportMap.getCanvas();
@@ -194,6 +243,7 @@ export async function captureMapAsCanvas(
       markerSizeScale,
       projectPoint,
       routesRenderedInMap,
+      routesOverlayCanvas,
     };
   } finally {
     exportMap.remove();

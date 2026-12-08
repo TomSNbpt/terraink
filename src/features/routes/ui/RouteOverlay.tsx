@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import type { MapInstanceRef } from "@/features/map/domain/types";
 import type { Route } from "@/features/routes/domain/types";
 import { drawRoutesWithProjector } from "@/features/routes/infrastructure/rendering";
-import { subscribeMapOverlaySync } from "@/features/routes/infrastructure/maplibre3dRoutes";
+import {
+  createMaplibre3dRouteProjector,
+  densifyRoutesFor3dTerrain,
+  subscribeMapOverlaySync,
+} from "@/features/routes/infrastructure/maplibre3dRoutes";
 
 interface RouteOverlayProps {
   routes: Route[];
@@ -10,6 +14,7 @@ interface RouteOverlayProps {
   visible: boolean;
   overzoomScale: number;
   viewZoom?: number;
+  use3dOcclusion?: boolean;
 }
 
 export default function RouteOverlay({
@@ -18,6 +23,7 @@ export default function RouteOverlay({
   visible,
   overzoomScale,
   viewZoom = 1,
+  use3dOcclusion = false,
 }: RouteOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -74,22 +80,40 @@ export default function RouteOverlay({
 
     if (!visible || routes.length === 0) return;
 
-    drawRoutesWithProjector(
-      ctx,
-      routes,
-      (lat, lon) => {
-        try {
-          const point = map.project([lon, lat]);
-          return {
-            x: point.x / overzoomScale,
-            y: point.y / overzoomScale,
-          };
-        } catch {
-          return null;
-        }
-      },
-    );
-  }, [mapRef, routes, visible, overzoomScale, zoomDetailTier, renderTick]);
+    const isTerrain3d = use3dOcclusion && Boolean(map.getTerrain());
+    const routesToDraw = isTerrain3d
+      ? densifyRoutesFor3dTerrain(routes, map, { overzoomScale })
+      : routes;
+
+    const projector = isTerrain3d
+      ? createMaplibre3dRouteProjector(map, {
+          overzoomScale,
+          viewportWidth: cssWidth,
+          viewportHeight: cssHeight,
+          checkOcclusion: true,
+        })
+      : (lat: number, lon: number) => {
+          try {
+            const point = map.project([lon, lat]);
+            return {
+              x: point.x / overzoomScale,
+              y: point.y / overzoomScale,
+            };
+          } catch {
+            return null;
+          }
+        };
+
+    drawRoutesWithProjector(ctx, routesToDraw, projector);
+  }, [
+    mapRef,
+    routes,
+    visible,
+    overzoomScale,
+    zoomDetailTier,
+    use3dOcclusion,
+    renderTick,
+  ]);
 
   return (
     <div

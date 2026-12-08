@@ -312,11 +312,21 @@ function drawTextOverlayElements(
     const fontFamily = style.fontFamily || "sans-serif";
     const letterSpacingPx = Number.parseFloat(style.letterSpacing) || 0;
 
+    const strokeColor = el.dataset.strokeColor || "";
+    const strokeWidthEm = Number.parseFloat(el.dataset.strokeWidthEm || "0");
+    const hasStroke = Boolean(strokeColor) && Number.isFinite(strokeWidthEm) && strokeWidthEm > 0;
+
     ctx.save();
     ctx.fillStyle = style.color || "#ffffff";
     ctx.font = `${fontWeight} ${fontSizePx * dpr}px ${fontFamily}`;
     ctx.textBaseline = "middle";
     ctx.textAlign = "center";
+    if (hasStroke) {
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = strokeWidthEm * fontSizePx * dpr;
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+    }
 
     const centerX = (rect.left + rect.width / 2 - originLeft) * dpr;
     const centerY = (rect.top + rect.height / 2 - originTop) * dpr;
@@ -330,10 +340,12 @@ function drawTextOverlayElements(
       let cursorX = centerX - totalWidth / 2;
       ctx.textAlign = "left";
       for (let i = 0; i < chars.length; i += 1) {
+        if (hasStroke) ctx.strokeText(chars[i], cursorX, centerY);
         ctx.fillText(chars[i], cursorX, centerY);
         cursorX += charWidths[i] + spacing;
       }
     } else {
+      if (hasStroke) ctx.strokeText(text, centerX, centerY);
       ctx.fillText(text, centerX, centerY);
     }
     ctx.restore();

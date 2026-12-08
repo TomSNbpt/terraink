@@ -40,6 +40,12 @@ export interface ExportOptions {
   showPosterCity?: boolean;
   showPosterCountry?: boolean;
   showPosterCoords?: boolean;
+  posterTextPositionEnabled?: boolean;
+  posterTextPositionY?: number;
+  posterTextScale?: number;
+  posterTextStrokeEnabled?: boolean;
+  posterTextStrokeWidth?: number;
+  posterTextStrokeColor?: string;
   showOverlay?: boolean;
   overlayGradients?: OverlayGradientsConfig;
   elevationProfile?: ElevationProfileConfig;
@@ -55,6 +61,7 @@ export interface ExportOptions {
   projectPoint?: ExportPointProjector;
   routes?: Route[];
   routesRenderedInMap?: boolean;
+  routesOverlayCanvas?: HTMLCanvasElement;
   trimRect?: TrimRect;
 }
 
@@ -67,5 +74,11 @@ export interface Typography {
   showPosterCity?: boolean;
   showPosterCountry?: boolean;
   showPosterCoords?: boolean;
+  posterTextPositionEnabled?: boolean;
+  posterTextPositionY?: number;
+  posterTextScale?: number;
+  posterTextStrokeEnabled?: boolean;
+  posterTextStrokeWidth?: number;
+  posterTextStrokeColor?: string;
   includeCredits?: boolean;
 }

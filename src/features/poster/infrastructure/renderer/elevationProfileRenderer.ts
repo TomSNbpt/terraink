@@ -186,20 +186,31 @@ export function drawElevationProfileOnCanvas(
     );
   }
 
-  // 7. Total elevation gain & max elevation stats
+  // 7. Total elevation gain & max elevation stats (aligned with Start & Finish rows)
   if (config.showStats) {
     ctx.fillStyle = textColor;
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
-    ctx.font = `600 ${layout.labelFontSize * 1.05}px ${monoFont}`;
-    const statsY = config.showStartFinish
-      ? (layout.footerTopY + layout.footerSubY) * 0.52
-      : layout.footerTopY + layout.valueFontSize * 0.35;
-    ctx.fillText(
-      layout.statsText,
-      layout.plotX + layout.plotWidth * 0.5,
-      statsY,
-    );
+
+    // Total Gain
+    ctx.save();
+    ctx.globalAlpha = 0.82;
+    ctx.font = `600 ${layout.labelFontSize}px ${labelFont}`;
+    ctx.fillText(layout.gainLabel, layout.gainCenterX, layout.footerTopY);
+    ctx.restore();
+
+    ctx.font = `700 ${layout.valueFontSize}px ${labelFont}`;
+    ctx.fillText(layout.gainValue, layout.gainCenterX, layout.footerSubY);
+
+    // Max Elevation
+    ctx.save();
+    ctx.globalAlpha = 0.82;
+    ctx.font = `600 ${layout.labelFontSize}px ${labelFont}`;
+    ctx.fillText(layout.maxLabel, layout.maxCenterX, layout.footerTopY);
+    ctx.restore();
+
+    ctx.font = `700 ${layout.valueFontSize}px ${labelFont}`;
+    ctx.fillText(layout.maxValue, layout.maxCenterX, layout.footerSubY);
   }
 
   ctx.restore();
@@ -297,11 +308,17 @@ export function buildElevationProfileSvgGroup(
   }
 
   if (config.showStats) {
-    const statsY = config.showStartFinish
-      ? (layout.footerTopY + layout.footerSubY) * 0.52
-      : layout.footerTopY + layout.valueFontSize * 0.35;
     elements.push(
-      `  <text x="${fmt(layout.plotX + layout.plotWidth * 0.5)}" y="${fmt(statsY)}" text-anchor="middle" fill="${escapeXml(textColor)}" font-family="${escapeXml(monoFont)}" font-size="${fmt(layout.labelFontSize * 1.05)}" font-weight="600" letter-spacing="0.04em">${escapeXml(layout.statsText)}</text>`,
+      `  <text x="${fmt(layout.gainCenterX)}" y="${fmt(layout.footerTopY)}" text-anchor="middle" fill="${escapeXml(textColor)}" fill-opacity="0.82" font-family="${escapeXml(labelFont)}" font-size="${fmt(layout.labelFontSize)}" font-weight="600" letter-spacing="0.06em">${escapeXml(layout.gainLabel)}</text>`,
+    );
+    elements.push(
+      `  <text x="${fmt(layout.gainCenterX)}" y="${fmt(layout.footerSubY)}" text-anchor="middle" fill="${escapeXml(textColor)}" font-family="${escapeXml(labelFont)}" font-size="${fmt(layout.valueFontSize)}" font-weight="700">${escapeXml(layout.gainValue)}</text>`,
+    );
+    elements.push(
+      `  <text x="${fmt(layout.maxCenterX)}" y="${fmt(layout.footerTopY)}" text-anchor="middle" fill="${escapeXml(textColor)}" fill-opacity="0.82" font-family="${escapeXml(labelFont)}" font-size="${fmt(layout.labelFontSize)}" font-weight="600" letter-spacing="0.06em">${escapeXml(layout.maxLabel)}</text>`,
+    );
+    elements.push(
+      `  <text x="${fmt(layout.maxCenterX)}" y="${fmt(layout.footerSubY)}" text-anchor="middle" fill="${escapeXml(textColor)}" font-family="${escapeXml(labelFont)}" font-size="${fmt(layout.valueFontSize)}" font-weight="700">${escapeXml(layout.maxValue)}</text>`,
     );
   }
 

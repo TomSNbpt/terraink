@@ -25,6 +25,21 @@ export function hasNative3dRouteLayers(
   return Boolean(style.layers?.some((layer) => isRoute3dLayerId(layer.id)));
 }
 
+export function stripMaplibre3dRoutes(
+  style: StyleSpecification,
+): StyleSpecification {
+  if (!hasNative3dRouteLayers(style)) {
+    return style;
+  }
+  const nextSources = { ...style.sources };
+  delete nextSources[ROUTE_3D_SOURCE_ID];
+  return {
+    ...style,
+    sources: nextSources,
+    layers: style.layers.filter((layer) => !isRoute3dLayerId(layer.id)),
+  };
+}
+
 const MAX_MERCATOR_LAT = 85.05112878;
 
 function latLonToMercatorPx(
@@ -375,6 +390,247 @@ export function projectLngLatOnMap(
   } catch {
     return null;
   }
+}
+
+export interface Route3dProjectorOptions {
+  overzoomScale?: number;
+  scaleX?: number;
+  scaleY?: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
+  checkOcclusion?: boolean;
+  /** Minimum screen-space pixel spacing between terrain raymarch tests. */
+  occlusionStridePx?: number;
+}
+
+/**
+ * Builds a fast per-frame route vertex projector for MapLibre 3D terrain.
+ * Caches camera parameters once per render pass and uses screen-space striding
+ * for terrain line-of-sight checks so thousands of GPX points stay 60fps while
+ * remaining draped onto the 3D elevation mesh and occluded behind ridges.
+ */
+export function createMaplibre3dRouteProjector(
+  map: MaplibreMap,
+  options: Route3dProjectorOptions = {},
+): (lat: number, lon: number) => { x: number; y: number } | null {
+  const overzoom = Math.max(1, options.overzoomScale ?? 1);
+  const scaleX = options.scaleX ?? 1 / overzoom;
+  const scaleY = options.scaleY ?? 1 / overzoom;
+  const checkOcclusion = options.checkOcclusion ?? true;
+  const stridePx = Math.max(0, options.occlusionStridePx ?? 6);
+  const strideSq = stridePx * stridePx;
+  const vpW = options.viewportWidth;
+  const vpH = options.viewportHeight;
+  const vpMargin = 64;
+
+  const terrain = checkOcclusion ? map.getTerrain() : null;
+  const pitch = terrain ? map.getPitch() : 0;
+  const transform = (
+    map as unknown as { transform?: MapTransformWithCamera }
+  ).transform;
+
+  let canTestOcclusion = false;
+  let camLng = 0;
+  let camLat = 0;
+  let camAlt = 0;
+  let maxTerrainCeiling = 9500;
+  let toleranceMeters = 42;
+
+  if (
+    terrain &&
+    Number.isFinite(pitch) &&
+    pitch >= 8 &&
+    transform?.getCameraLngLat &&
+    transform?.getCameraAltitude
+  ) {
+    try {
+      const camLngLat = transform.getCameraLngLat();
+      const alt = transform.getCameraAltitude();
+      if (
+        camLngLat &&
+        Number.isFinite(camLngLat.lng) &&
+        Number.isFinite(camLngLat.lat) &&
+        Number.isFinite(alt)
+      ) {
+        const exaggeration = Math.max(
+          0.1,
+          Number.isFinite(terrain.exaggeration)
+            ? Number(terrain.exaggeration)
+            : 1,
+        );
+        camLng = camLngLat.lng;
+        camLat = camLngLat.lat;
+        camAlt = alt;
+        maxTerrainCeiling = 9500 * exaggeration;
+        toleranceMeters = Math.max(25, 42 * exaggeration);
+        canTestOcclusion = true;
+      }
+    } catch {
+      canTestOcclusion = false;
+    }
+  }
+
+  let hasLastSample = false;
+  let lastTestX = 0;
+  let lastTestY = 0;
+  let lastOccluded = false;
+
+  const testPointOccluded = (lat: number, lon: number): boolean => {
+    let zTarget: number | null;
+    try {
+      zTarget = map.queryTerrainElevation([lon, lat]);
+    } catch {
+      return false;
+    }
+    if (
+      zTarget === null ||
+      !Number.isFinite(zTarget) ||
+      camAlt <= zTarget + 5
+    ) {
+      return false;
+    }
+    const dLon = camLng - lon;
+    const dLat = camLat - lat;
+    const dAlt = camAlt - zTarget;
+    const steps = 18;
+    for (let i = 1; i <= steps; i += 1) {
+      const u = i / steps;
+      const t = 0.025 + 0.825 * (u * u);
+      const rayZ = zTarget + dAlt * t;
+      if (rayZ > maxTerrainCeiling) break;
+      let sampleZ: number | null = null;
+      try {
+        sampleZ = map.queryTerrainElevation([lon + dLon * t, lat + dLat * t]);
+      } catch {
+        continue;
+      }
+      if (
+        sampleZ !== null &&
+        Number.isFinite(sampleZ) &&
+        sampleZ > rayZ + toleranceMeters
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  return (lat: number, lon: number) => {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    let p: { x: number; y: number };
+    try {
+      p = map.project([lon, lat]);
+    } catch {
+      return null;
+    }
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
+    const x = p.x * scaleX;
+    const y = p.y * scaleY;
+
+    if (!canTestOcclusion) {
+      return { x, y };
+    }
+
+    if (
+      vpW !== undefined &&
+      vpH !== undefined &&
+      (x < -vpMargin || x > vpW + vpMargin || y < -vpMargin || y > vpH + vpMargin)
+    ) {
+      hasLastSample = false;
+      return { x, y };
+    }
+
+    if (hasLastSample && strideSq > 0) {
+      const dx = x - lastTestX;
+      const dy = y - lastTestY;
+      if (dx * dx + dy * dy < strideSq) {
+        return lastOccluded ? null : { x, y };
+      }
+    }
+
+    lastOccluded = testPointOccluded(lat, lon);
+    lastTestX = x;
+    lastTestY = y;
+    hasLastSample = true;
+
+    return lastOccluded ? null : { x, y };
+  };
+}
+
+/**
+ * Subdivides long straight GPX edges in screen space when 3D terrain is active
+ * so sparse segments drape accurately over curved hills and clip cleanly at
+ * mountain ridge crests.
+ */
+export function densifyRoutesFor3dTerrain(
+  routes: Route[],
+  map: MaplibreMap,
+  options: { overzoomScale?: number; maxEdgePx?: number } = {},
+): Route[] {
+  if (!map.getTerrain()) return routes;
+  const overzoom = Math.max(1, options.overzoomScale ?? 1);
+  const maxEdgePx = Math.max(8, options.maxEdgePx ?? 16);
+  const maxSubdivisionsPerEdge = 20;
+
+  return routes.map((route) => {
+    if (!route.visible || route.segments.length === 0) return route;
+    let didSubdivide = false;
+    const nextSegments = route.segments.map((segment) => {
+      if (segment.length < 2) return segment;
+      const out = [segment[0]!];
+      let prevPt = segment[0]!;
+      let prevScreen: { x: number; y: number } | null = null;
+      try {
+        const p = map.project([prevPt.lon, prevPt.lat]);
+        if (Number.isFinite(p.x) && Number.isFinite(p.y)) {
+          prevScreen = { x: p.x / overzoom, y: p.y / overzoom };
+        }
+      } catch {
+        prevScreen = null;
+      }
+
+      for (let i = 1; i < segment.length; i += 1) {
+        const currPt = segment[i]!;
+        let currScreen: { x: number; y: number } | null = null;
+        try {
+          const p = map.project([currPt.lon, currPt.lat]);
+          if (Number.isFinite(p.x) && Number.isFinite(p.y)) {
+            currScreen = { x: p.x / overzoom, y: p.y / overzoom };
+          }
+        } catch {
+          currScreen = null;
+        }
+
+        if (prevScreen && currScreen) {
+          const distPx = Math.hypot(
+            currScreen.x - prevScreen.x,
+            currScreen.y - prevScreen.y,
+          );
+          if (distPx > maxEdgePx) {
+            const steps = Math.min(
+              maxSubdivisionsPerEdge,
+              Math.ceil(distPx / maxEdgePx),
+            );
+            for (let k = 1; k < steps; k += 1) {
+              const t = k / steps;
+              out.push({
+                lat: prevPt.lat + (currPt.lat - prevPt.lat) * t,
+                lon: prevPt.lon + (currPt.lon - prevPt.lon) * t,
+              });
+            }
+            didSubdivide = true;
+          }
+        }
+
+        out.push(currPt);
+        prevPt = currPt;
+        prevScreen = currScreen;
+      }
+      return out;
+    });
+
+    return didSubdivide ? { ...route, segments: nextSegments } : route;
+  });
 }
 
 /**

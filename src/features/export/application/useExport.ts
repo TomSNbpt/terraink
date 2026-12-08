@@ -153,10 +153,9 @@ export function useExport() {
         }
 
         // Resolve GPX/DEM elevation data before exporting when profile is active
-        const elevationPrimaryRoute =
-          !form.showPosterText && form.elevationProfile.enabled
-            ? selectPrimaryElevationRoute(state.routes)
-            : null;
+        const elevationPrimaryRoute = form.elevationProfile.enabled
+          ? selectPrimaryElevationRoute(state.routes)
+          : null;
         let elevationProfileData: ElevationProfileData | null = null;
         if (elevationPrimaryRoute) {
           try {
@@ -249,6 +248,12 @@ export function useExport() {
             showPosterCity: form.showPosterCity,
             showPosterCountry: form.showPosterCountry,
             showPosterCoords: form.showPosterCoords,
+            posterTextPositionEnabled: form.posterTextPositionEnabled,
+            posterTextPositionY: form.posterTextPositionY,
+            posterTextScale: form.posterTextScale,
+            posterTextStrokeEnabled: form.posterTextStrokeEnabled,
+            posterTextStrokeWidth: form.posterTextStrokeWidth,
+            posterTextStrokeColor: form.posterTextStrokeColor,
             showOverlay: form.showMarkers,
             overlayGradients: form.overlayGradients,
             elevationProfile: form.elevationProfile,
@@ -277,6 +282,13 @@ export function useExport() {
 
         // 1. Capture map at full export resolution
         const exportMarkers = hasVisibleMarkers ? state.markers : [];
+        const hasActiveOverlayGradients =
+          Boolean(form.showMarkers) &&
+          ((form.overlayGradients.top.enabled &&
+            form.overlayGradients.top.end > form.overlayGradients.top.start) ||
+            (form.overlayGradients.bottom.enabled &&
+              form.overlayGradients.bottom.end >
+                form.overlayGradients.bottom.start));
         const {
           canvas: mapCanvas,
           markerProjection,
@@ -285,6 +297,7 @@ export function useExport() {
           markerSizeScale,
           projectPoint,
           routesRenderedInMap,
+          routesOverlayCanvas,
         } = await captureMapAsCanvas(
           map,
           size.width,
@@ -293,10 +306,12 @@ export function useExport() {
           {
             routes: visibleRoutes,
             markers: exportMarkers,
+            distanceUnit: form.elevationProfile.unit,
+            excludeRoutesFromMap: hasActiveOverlayGradients,
           },
         );
 
-        // 2. Composite fades + text
+        // 2. Composite fades + routes + markers + text + elevation profile
         const { canvas } = await compositeExport(mapCanvas, {
           theme: effectiveTheme,
           center: { lat, lon },
@@ -309,6 +324,12 @@ export function useExport() {
           showPosterCity: form.showPosterCity,
           showPosterCountry: form.showPosterCountry,
           showPosterCoords: form.showPosterCoords,
+          posterTextPositionEnabled: form.posterTextPositionEnabled,
+          posterTextPositionY: form.posterTextPositionY,
+          posterTextScale: form.posterTextScale,
+          posterTextStrokeEnabled: form.posterTextStrokeEnabled,
+          posterTextStrokeWidth: form.posterTextStrokeWidth,
+          posterTextStrokeColor: form.posterTextStrokeColor,
           showOverlay: form.showMarkers,
           overlayGradients: form.overlayGradients,
           elevationProfile: form.elevationProfile,
@@ -326,6 +347,7 @@ export function useExport() {
           projectPoint: hasVisibleOverlays ? projectPoint : undefined,
           routes: visibleRoutes,
           routesRenderedInMap,
+          routesOverlayCanvas,
           trimRect,
         });
 

@@ -7,16 +7,25 @@ import { useGpxUpload } from "@/features/routes/application/useGpxUpload";
 import type { Route, RouteBounds } from "@/features/routes/domain/types";
 import {
   getGpxUploadLabel,
+  METERS_PER_MILE,
   readFileAsText,
   resolveRouteOutline,
   resolveRouteOutline2,
   routeLengthMeters,
+  type RouteDistanceUnit,
 } from "@/features/routes/infrastructure/helpers";
 import { listBundledGpxEntries } from "@/features/routes/infrastructure/gpxLibrary";
 import { CheckIcon, CloseIcon, LockIcon } from "@/shared/ui/Icons";
 
-function formatRouteDistance(meters: number): string {
+function formatRouteDistance(
+  meters: number,
+  unit: RouteDistanceUnit,
+): string {
   if (!Number.isFinite(meters) || meters <= 0) return "—";
+  if (unit === "ft") {
+    const miles = meters / METERS_PER_MILE;
+    return miles < 10 ? `${miles.toFixed(2)} mi` : `${miles.toFixed(1)} mi`;
+  }
   if (meters < 1000) return `${Math.round(meters)} m`;
   const km = meters / 1000;
   return km < 10 ? `${km.toFixed(2)} km` : `${km.toFixed(1)} km`;
@@ -102,6 +111,7 @@ function RouteBoundsWarningModal({
 
 export default function RoutesSection() {
   const { state, dispatch } = usePosterContext();
+  const distanceUnit = state.form.elevationProfile.unit;
   const { dbGpxRoutes, catalogLoaded, uploadGpxToDb } = useCatalog();
   const { user } = useAuth();
   const { form, routes } = state;
@@ -349,8 +359,8 @@ export default function RoutesSection() {
                       ) : null}
                     </span>
                     <span className="routes-library__meta">
-                      {formatRouteDistance(entry.distanceMeters)} &middot;{" "}
-                      {entry.pointCount.toLocaleString()} pts
+                      {formatRouteDistance(entry.distanceMeters, distanceUnit)}{" "}
+                      &middot; {entry.pointCount.toLocaleString()} pts
                     </span>
                   </div>
                   <button
@@ -395,7 +405,10 @@ export default function RoutesSection() {
         {routes.map((route) => {
           const outline = resolveRouteOutline(route);
           const outline2 = resolveRouteOutline2(route);
-          const distanceLabel = formatRouteDistance(routeLengthMeters(route));
+          const distanceLabel = formatRouteDistance(
+            routeLengthMeters(route),
+            distanceUnit,
+          );
 
           return (
             <article key={route.id} className="route-card route-card--static">

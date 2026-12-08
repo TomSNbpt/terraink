@@ -2,7 +2,7 @@
  * Shared poster text layout constants and pure helpers used by both the live
  * preview overlay and the export canvas renderer.
  */
-import { parseHex } from "@/shared/utils/color";
+import { normalizeHexColor, parseHex } from "@/shared/utils/color";
 export const TEXT_DIMENSION_REFERENCE_PX = 3600;
 
 export const TEXT_CITY_Y_RATIO = 0.845;
@@ -15,11 +15,75 @@ const TEXT_COUNTRY_BOTTOM_Y_RATIO = 0.926;
 const TEXT_DIVIDER_ABOVE_GAP = 0.03;
 const TEXT_DIVIDER_BELOW_GAP = 0.025;
 const TEXT_COUNTRY_COORDS_GAP = 0.03;
+const TEXT_TOP_ANCHOR_WITH_CITY = 0.075;
+const TEXT_TOP_ANCHOR_NO_CITY = 0.055;
+
+export const DEFAULT_POSTER_TEXT_POSITION_Y = 0;
+
+export const MIN_POSTER_TEXT_SCALE = 50;
+export const MAX_POSTER_TEXT_SCALE = 200;
+export const DEFAULT_POSTER_TEXT_SCALE = 100;
+
+export const MIN_POSTER_TEXT_STROKE_WIDTH = 1;
+export const MAX_POSTER_TEXT_STROKE_WIDTH = 10;
+export const DEFAULT_POSTER_TEXT_STROKE_WIDTH = 3;
+export const POSTER_TEXT_STROKE_EM_PER_UNIT = 0.022;
+
+export function clampPosterTextPositionY(value: unknown): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_POSTER_TEXT_POSITION_Y;
+  return Math.round(Math.min(100, Math.max(0, num)));
+}
+
+export function clampPosterTextScale(value: unknown): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_POSTER_TEXT_SCALE;
+  return Math.round(
+    Math.min(MAX_POSTER_TEXT_SCALE, Math.max(MIN_POSTER_TEXT_SCALE, num)),
+  );
+}
+
+export function clampPosterTextStrokeWidth(value: unknown): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_POSTER_TEXT_STROKE_WIDTH;
+  const clamped = Math.min(
+    MAX_POSTER_TEXT_STROKE_WIDTH,
+    Math.max(MIN_POSTER_TEXT_STROKE_WIDTH, num),
+  );
+  return Math.round(clamped * 2) / 2;
+}
+
+export function resolvePosterTextStrokeColor(
+  customColor: string | undefined,
+  fallbackBgColor: string | undefined,
+): string {
+  return (
+    normalizeHexColor(customColor) ||
+    normalizeHexColor(fallbackBgColor) ||
+    "#000000"
+  );
+}
+
+export function posterTextStrokeWidthToEm(strokeWidth: unknown): number {
+  return clampPosterTextStrokeWidth(strokeWidth) * POSTER_TEXT_STROKE_EM_PER_UNIT;
+}
 
 export interface PosterTextVisibility {
   showCity: boolean;
   showCountry: boolean;
   showCoords: boolean;
+}
+
+export interface PosterTextPosition {
+  enabled: boolean;
+  /** Vertical placement from bottom (0) to top (100), matching elevation profile. */
+  positionY: number;
+}
+
+export interface PosterTextStroke {
+  enabled: boolean;
+  width: number;
+  color: string;
 }
 
 export interface ResolvedPosterTextLayout {
@@ -28,6 +92,7 @@ export interface ResolvedPosterTextLayout {
   showDivider: boolean;
   showCountry: boolean;
   showCoords: boolean;
+  fontScale: number;
   cityYRatio: number;
   dividerYRatio: number;
   countryYRatio: number;
@@ -54,16 +119,25 @@ export function resolvePosterTextVisibility(
 }
 
 /**
- * Computes bottom-aligned vertical positions for enabled poster text elements,
- * closing gaps when individual lines are hidden and showing the horizontal
- * divider only when text appears both above (City) and below it.
+ * Computes vertical positions for enabled poster text elements, closing gaps
+ * when individual lines are hidden, scaling spacing proportionally with font
+ * scale, showing the horizontal divider only when text appears both above
+ * (City) and below it, and shifting the block vertically from bottom (0%) to
+ * top (100%) when custom vertical positioning is enabled.
  */
 export function computePosterTextLayout(
   visibility: PosterTextVisibility,
+  position?: Partial<PosterTextPosition>,
+  scalePercent?: number,
 ): ResolvedPosterTextLayout {
   const { showCity, showCountry, showCoords } = visibility;
   const hasAnyText = showCity || showCountry || showCoords;
   const showDivider = showCity && (showCountry || showCoords);
+  const fontScale = clampPosterTextScale(scalePercent) / 100;
+
+  const dividerAboveGap = TEXT_DIVIDER_ABOVE_GAP * fontScale;
+  const dividerBelowGap = TEXT_DIVIDER_BELOW_GAP * fontScale;
+  const countryCoordsGap = TEXT_COUNTRY_COORDS_GAP * fontScale;
 
   let cityYRatio = TEXT_CITY_Y_RATIO;
   let dividerYRatio = TEXT_DIVIDER_Y_RATIO;
@@ -71,28 +145,46 @@ export function computePosterTextLayout(
   let coordsYRatio = TEXT_COORDS_Y_RATIO;
 
   if (showCity && showCountry && showCoords) {
-    // Default full layout (exact original ratios)
     coordsYRatio = TEXT_COORDS_Y_RATIO;
-    countryYRatio = TEXT_COUNTRY_Y_RATIO;
-    dividerYRatio = TEXT_DIVIDER_Y_RATIO;
-    cityYRatio = TEXT_CITY_Y_RATIO;
+    countryYRatio = coordsYRatio - countryCoordsGap;
+    dividerYRatio = countryYRatio - dividerBelowGap;
+    cityYRatio = dividerYRatio - dividerAboveGap;
   } else if (showCity && showCountry && !showCoords) {
     countryYRatio = TEXT_COUNTRY_BOTTOM_Y_RATIO;
-    dividerYRatio = countryYRatio - TEXT_DIVIDER_BELOW_GAP;
-    cityYRatio = dividerYRatio - TEXT_DIVIDER_ABOVE_GAP;
+    dividerYRatio = countryYRatio - dividerBelowGap;
+    cityYRatio = dividerYRatio - dividerAboveGap;
   } else if (showCity && !showCountry && showCoords) {
     coordsYRatio = TEXT_COORDS_Y_RATIO;
-    dividerYRatio = coordsYRatio - TEXT_DIVIDER_BELOW_GAP;
-    cityYRatio = dividerYRatio - TEXT_DIVIDER_ABOVE_GAP;
+    dividerYRatio = coordsYRatio - dividerBelowGap;
+    cityYRatio = dividerYRatio - dividerAboveGap;
   } else if (!showCity && showCountry && showCoords) {
     coordsYRatio = TEXT_COORDS_Y_RATIO;
-    countryYRatio = coordsYRatio - TEXT_COUNTRY_COORDS_GAP;
+    countryYRatio = coordsYRatio - countryCoordsGap;
   } else if (showCity) {
-    cityYRatio = TEXT_CITY_SOLO_Y_RATIO;
+    cityYRatio =
+      TEXT_CITY_SOLO_Y_RATIO - Math.max(0, fontScale - 1) * 0.015;
   } else if (showCountry) {
     countryYRatio = TEXT_COUNTRY_BOTTOM_Y_RATIO;
   } else if (showCoords) {
     coordsYRatio = TEXT_COORDS_Y_RATIO;
+  }
+
+  if (hasAnyText && position?.enabled) {
+    const topElementY = showCity
+      ? cityYRatio
+      : showCountry
+        ? countryYRatio
+        : coordsYRatio;
+    const baseTopAnchor = showCity
+      ? TEXT_TOP_ANCHOR_WITH_CITY
+      : TEXT_TOP_ANCHOR_NO_CITY;
+    const topAnchor = baseTopAnchor * Math.max(1, 0.55 + 0.45 * fontScale);
+    const posRatio = clampPosterTextPositionY(position.positionY) / 100;
+    const deltaY = -posRatio * Math.max(0, topElementY - topAnchor);
+    cityYRatio += deltaY;
+    dividerYRatio += deltaY;
+    countryYRatio += deltaY;
+    coordsYRatio += deltaY;
   }
 
   return {
@@ -101,6 +193,7 @@ export function computePosterTextLayout(
     showDivider,
     showCountry,
     showCoords,
+    fontScale,
     cityYRatio,
     dividerYRatio,
     countryYRatio,

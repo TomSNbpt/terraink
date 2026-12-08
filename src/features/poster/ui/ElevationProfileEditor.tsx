@@ -18,7 +18,6 @@ interface ElevationProfileEditorProps {
   value: ElevationProfileConfig;
   effectiveTheme: ResolvedTheme;
   routes: Route[];
-  showPosterText: boolean;
   onChange: (next: ElevationProfileConfig) => void;
 }
 
@@ -28,7 +27,6 @@ export default function ElevationProfileEditor({
   value,
   effectiveTheme,
   routes,
-  showPosterText,
   onChange,
 }: ElevationProfileEditorProps) {
   const [openPicker, setOpenPicker] = useState<ActiveColorTarget>(null);
@@ -114,27 +112,7 @@ export default function ElevationProfileEditor({
   return (
     <div className="overlay-gradient-card elevation-profile-card">
       <div className="overlay-gradient-header">
-        <div
-          className="overlay-gradient-tabs elevation-profile-unit-tabs"
-          role="tablist"
-          aria-label="Elevation units"
-        >
-          {(["ft", "m"] as const).map((unit) => {
-            const isSelected = value.unit === unit;
-            return (
-              <button
-                key={unit}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                className={`overlay-gradient-tab${isSelected ? " is-active" : ""}`}
-                onClick={() => patch({ unit })}
-              >
-                <span>{unit === "ft" ? "Feet (ft)" : "Meters (m)"}</span>
-              </button>
-            );
-          })}
-        </div>
+        <span className="terrain-color-label">Profile settings</span>
 
         <button
           type="button"
@@ -143,6 +121,7 @@ export default function ElevationProfileEditor({
             onChange({
               ...DEFAULT_ELEVATION_PROFILE,
               enabled: value.enabled,
+              unit: value.unit,
             });
             setOpenPicker(null);
           }}
@@ -153,15 +132,6 @@ export default function ElevationProfileEditor({
           <span>Reset</span>
         </button>
       </div>
-
-      {showPosterText ? (
-        <p className="overlay-gradient-mixed-note">
-          Poster text is on — turn off <strong>City</strong>,{" "}
-          <strong>State / country</strong>, and{" "}
-          <strong>Coordinates (Lat / Lon)</strong> above to display the
-          elevation profile.
-        </p>
-      ) : null}
 
       {!primaryRoute ? (
         <p className="overlay-gradient-mixed-note">

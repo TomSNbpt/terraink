@@ -29,6 +29,11 @@ import {
 import { normalizeOverlayGradients } from "@/features/poster/domain/overlayGradient";
 import { normalizeElevationProfile } from "@/features/poster/domain/elevationProfile";
 import {
+  clampPosterTextPositionY,
+  clampPosterTextScale,
+  clampPosterTextStrokeWidth,
+} from "@/features/poster/domain/textLayout";
+import {
   normalizeGoogleTerrain3dMode,
   normalizeSatelliteColorBands,
   normalizeSatelliteColorMode,
@@ -144,6 +149,37 @@ function normalizeSnapshot(
         ),
       };
     })(),
+    ...(typeof rawForm.posterTextPositionEnabled === "boolean"
+      ? { posterTextPositionEnabled: rawForm.posterTextPositionEnabled }
+      : {}),
+    ...(typeof rawForm.posterTextPositionY === "number" &&
+    Number.isFinite(rawForm.posterTextPositionY)
+      ? {
+          posterTextPositionY: clampPosterTextPositionY(
+            rawForm.posterTextPositionY,
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.posterTextScale === "number" &&
+    Number.isFinite(rawForm.posterTextScale)
+      ? {
+          posterTextScale: clampPosterTextScale(rawForm.posterTextScale),
+        }
+      : {}),
+    ...(typeof rawForm.posterTextStrokeEnabled === "boolean"
+      ? { posterTextStrokeEnabled: rawForm.posterTextStrokeEnabled }
+      : {}),
+    ...(typeof rawForm.posterTextStrokeWidth === "number" &&
+    Number.isFinite(rawForm.posterTextStrokeWidth)
+      ? {
+          posterTextStrokeWidth: clampPosterTextStrokeWidth(
+            rawForm.posterTextStrokeWidth,
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.posterTextStrokeColor === "string"
+      ? { posterTextStrokeColor: rawForm.posterTextStrokeColor }
+      : {}),
     ...(typeof rawForm.includeCredits === "boolean"
       ? { includeCredits: rawForm.includeCredits }
       : {}),

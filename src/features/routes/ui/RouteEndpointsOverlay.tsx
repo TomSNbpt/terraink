@@ -4,7 +4,10 @@ import type { Route } from "@/features/routes/domain/types";
 import type { MarkerIconDefinition } from "@/features/markers/domain/types";
 import { findMarkerIcon } from "@/features/markers/infrastructure/iconRegistry";
 import MarkerVisual from "@/features/markers/ui/MarkerVisual";
-import { routeEndpointMarkerItems } from "@/features/routes/infrastructure/helpers";
+import {
+  routeEndpointMarkerItems,
+  type RouteDistanceUnit,
+} from "@/features/routes/infrastructure/helpers";
 import {
   isLngLatOccludedByTerrain,
   projectLngLatOnMap,
@@ -17,6 +20,7 @@ interface RouteEndpointsOverlayProps {
   mapRef: MapInstanceRef;
   visible: boolean;
   overzoomScale: number;
+  distanceUnit?: RouteDistanceUnit;
 }
 
 export default function RouteEndpointsOverlay({
@@ -25,6 +29,7 @@ export default function RouteEndpointsOverlay({
   mapRef,
   visible,
   overzoomScale,
+  distanceUnit = "ft",
 }: RouteEndpointsOverlayProps) {
   const [renderTick, setRenderTick] = useState(0);
 
@@ -45,11 +50,15 @@ export default function RouteEndpointsOverlay({
       return p ? { x: p.x, y: p.y } : null;
     };
 
-    const markerItems = routeEndpointMarkerItems(routes, {
-      project: projectPoint,
-      sizeScale: 1,
-      strokeScale: 1,
-    });
+    const markerItems = routeEndpointMarkerItems(
+      routes,
+      {
+        project: projectPoint,
+        sizeScale: 1,
+        strokeScale: 1,
+      },
+      distanceUnit,
+    );
 
     const items: {
       key: string;
@@ -91,7 +100,7 @@ export default function RouteEndpointsOverlay({
     return items;
     // renderTick drives recomputation when the map view or 3D terrain changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, routes, customIcons, visible, overzoomScale, renderTick]);
+  }, [map, routes, customIcons, visible, overzoomScale, distanceUnit, renderTick]);
 
   if (!visible || projected.length === 0) {
     return null;

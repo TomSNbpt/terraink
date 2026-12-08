@@ -89,6 +89,12 @@ export interface TypographyDesignSnapshot {
   showPosterCity: boolean;
   showPosterCountry: boolean;
   showPosterCoords: boolean;
+  posterTextPositionEnabled: boolean;
+  posterTextPositionY: number;
+  posterTextScale: number;
+  posterTextStrokeEnabled: boolean;
+  posterTextStrokeWidth: number;
+  posterTextStrokeColor: string;
   showMarkers: boolean;
   overlayGradients: OverlayGradientsConfig;
   elevationProfile: ElevationProfileConfig;
@@ -216,6 +222,12 @@ export function captureThemeDesignBaseline(
       showPosterCity: form.showPosterCity,
       showPosterCountry: form.showPosterCountry,
       showPosterCoords: form.showPosterCoords,
+      posterTextPositionEnabled: form.posterTextPositionEnabled,
+      posterTextPositionY: form.posterTextPositionY,
+      posterTextScale: form.posterTextScale,
+      posterTextStrokeEnabled: form.posterTextStrokeEnabled,
+      posterTextStrokeWidth: form.posterTextStrokeWidth,
+      posterTextStrokeColor: form.posterTextStrokeColor,
       showMarkers: form.showMarkers,
       overlayGradients: cloneOverlayGradients(form.overlayGradients),
       elevationProfile: cloneElevationProfile(form.elevationProfile),
@@ -357,6 +369,12 @@ export function isThemeDesignModified({
     form.showPosterCity !== t.showPosterCity ||
     form.showPosterCountry !== t.showPosterCountry ||
     form.showPosterCoords !== t.showPosterCoords ||
+    form.posterTextPositionEnabled !== t.posterTextPositionEnabled ||
+    form.posterTextPositionY !== t.posterTextPositionY ||
+    form.posterTextScale !== t.posterTextScale ||
+    form.posterTextStrokeEnabled !== t.posterTextStrokeEnabled ||
+    form.posterTextStrokeWidth !== t.posterTextStrokeWidth ||
+    form.posterTextStrokeColor !== t.posterTextStrokeColor ||
     form.showMarkers !== t.showMarkers ||
     !areOverlayGradientsEqual(form.overlayGradients, t.overlayGradients) ||
     !areElevationProfilesEqual(form.elevationProfile, t.elevationProfile) ||

@@ -141,8 +141,16 @@ export default function PreviewPanel({
     Boolean(form.includeTerrain3d) &&
     form.googleTerrain3dMode === "photorealistic";
 
+  const hasActiveOverlayGradients =
+    Boolean(form.showMarkers) &&
+    ((form.overlayGradients.top.enabled &&
+      form.overlayGradients.top.end > form.overlayGradients.top.start) ||
+      (form.overlayGradients.bottom.enabled &&
+        form.overlayGradients.bottom.end > form.overlayGradients.bottom.start));
+
   const useNativeMaplibre3dRoutes =
     Boolean(form.includeTerrain3d) &&
+    !hasActiveOverlayGradients &&
     Boolean(form.showRoutes) &&
     displayRoutes.some((route) => route.visible && route.segments.length > 0);
   const hasOverlapSeparatedRoutes =
@@ -975,6 +983,7 @@ export default function PreviewPanel({
                   cameraSyncSeq={google3dSyncSeq + state.presetLoadSeq}
                   routes={displayRoutes}
                   showRoutes={form.showRoutes}
+                  distanceUnit={form.elevationProfile.unit}
                   markers={displayMarkers}
                   showMarkers={hasVisibleMarkers}
                   onCameraMove={handleGoogle3DCameraMove}
@@ -999,6 +1008,7 @@ export default function PreviewPanel({
                     visible={form.showRoutes && !useNativeMaplibre3dRoutes}
                     overzoomScale={overzoomScale}
                     viewZoom={viewZoom}
+                    use3dOcclusion={Boolean(form.includeTerrain3d)}
                   />
                   <RouteEndpointsOverlay
                     routes={displayRoutes}
@@ -1006,6 +1016,7 @@ export default function PreviewPanel({
                     mapRef={mapRef}
                     visible={form.showRoutes}
                     overzoomScale={overzoomScale}
+                    distanceUnit={form.elevationProfile.unit}
                   />
                   {hasVisibleMarkers ? (
                     <MarkerOverlay
@@ -1042,17 +1053,23 @@ export default function PreviewPanel({
               lon={formLon}
               fontFamily={form.fontFamily}
               textColor={displayTheme.ui.text}
+              bgColor={displayTheme.ui.bg}
               landColor={displayTheme.map.land}
               showPosterText={form.showPosterText}
               showPosterCity={form.showPosterCity}
               showPosterCountry={form.showPosterCountry}
               showPosterCoords={form.showPosterCoords}
+              posterTextPositionEnabled={form.posterTextPositionEnabled}
+              posterTextPositionY={form.posterTextPositionY}
+              posterTextScale={form.posterTextScale}
+              posterTextStrokeEnabled={form.posterTextStrokeEnabled}
+              posterTextStrokeWidth={form.posterTextStrokeWidth}
+              posterTextStrokeColor={form.posterTextStrokeColor}
               includeCredits={form.includeCredits}
               showOverlay={form.showMarkers}
             />
             <ElevationProfileOverlay
               config={form.elevationProfile}
-              showPosterText={form.showPosterText}
               routes={displayRoutes}
               theme={displayTheme}
               fontFamily={form.fontFamily}

@@ -179,6 +179,8 @@ export function createRoute(input: {
 }
 
 export const METERS_PER_MILE = 1609.344;
+export const METERS_PER_KM = 1000;
+export type RouteDistanceUnit = "ft" | "m";
 
 export function normalizeRouteMileMarkerInterval(
   value: unknown,
@@ -200,12 +202,14 @@ export function getRouteMileMarkerInterval(
 
 export function getSuggestedRouteMileMarkerInterval(
   route: Route,
+  unit: RouteDistanceUnit = "ft",
 ): RouteMileMarkerInterval {
-  const miles = routeLengthMeters(route) / METERS_PER_MILE;
-  if (miles <= 35) return 1;
-  if (miles <= 150) return 10;
-  if (miles <= 400) return 25;
-  if (miles <= 900) return 50;
+  const unitMeters = unit === "m" ? METERS_PER_KM : METERS_PER_MILE;
+  const totalUnits = routeLengthMeters(route) / unitMeters;
+  if (totalUnits <= 35) return 1;
+  if (totalUnits <= 150) return 10;
+  if (totalUnits <= 400) return 25;
+  if (totalUnits <= 900) return 50;
   return 100;
 }
 
@@ -217,10 +221,12 @@ export interface RouteMileMarkerPoint {
 
 export function routeMileMarkers(
   route: Route,
-  intervalMiles: number = getRouteMileMarkerInterval(route),
+  intervalUnits: number = getRouteMileMarkerInterval(route),
+  unit: RouteDistanceUnit = "ft",
 ): RouteMileMarkerPoint[] {
-  if (!Number.isFinite(intervalMiles) || intervalMiles <= 0) return [];
-  const intervalMeters = intervalMiles * METERS_PER_MILE;
+  if (!Number.isFinite(intervalUnits) || intervalUnits <= 0) return [];
+  const unitMeters = unit === "m" ? METERS_PER_KM : METERS_PER_MILE;
+  const intervalMeters = intervalUnits * unitMeters;
   const points: RouteMileMarkerPoint[] = [];
   let cumulative = 0;
   let step = 1;
@@ -236,7 +242,7 @@ export function routeMileMarkers(
       while (cumulative + segDist >= nextTarget) {
         const t = Math.min(1, Math.max(0, (nextTarget - cumulative) / segDist));
         points.push({
-          mile: step * intervalMiles,
+          mile: step * intervalUnits,
           lat: a.lat + (b.lat - a.lat) * t,
           lon: a.lon + (b.lon - a.lon) * t,
         });
@@ -299,10 +305,13 @@ export function getRouteMileMarkerSize(route: Route): number {
 export function routeEndpointMarkerItems(
   routes: Route[],
   projectionOptions?: RouteMarkerProjectionOptions,
+  distanceUnit: RouteDistanceUnit = "ft",
 ): MarkerItem[] {
   const items: MarkerItem[] = [];
   const sizeScale = projectionOptions?.sizeScale ?? 1;
   const strokeScale = projectionOptions?.strokeScale ?? sizeScale;
+  const unitMeters = distanceUnit === "m" ? METERS_PER_KM : METERS_PER_MILE;
+  const markerKeyPrefix = distanceUnit === "m" ? "km" : "mile";
 
   for (const route of routes) {
     if (!route.visible) continue;
@@ -315,7 +324,9 @@ export function routeEndpointMarkerItems(
     const mileHasStroke = outline.enabled && outline.width > 0;
     const mileSize = getRouteMileMarkerSize(route);
     const showMileNumbers = route.showMileMarkerNumbers ?? true;
-    const milePoints = showMileMarkers ? routeMileMarkers(route) : [];
+    const milePoints = showMileMarkers
+      ? routeMileMarkers(route, getRouteMileMarkerInterval(route), distanceUnit)
+      : [];
 
     const projectedRoute =
       route.separateOverlaps && projectionOptions
@@ -328,7 +339,7 @@ export function routeEndpointMarkerItems(
 
     let lastMileEffectivePt: { x: number; y: number } | null = null;
 
-    // 1. Draw mile markers first so Start / Finish always sit cleanly on top.
+    // 1. Draw distance markers first so Start / Finish always sit cleanly on top.
     for (let idx = 0; idx < milePoints.length; idx += 1) {
       const pt = milePoints[idx]!;
       let offsetX = 0;
@@ -336,9 +347,7 @@ export function routeEndpointMarkerItems(
 
       if (projectedRoute && projectionOptions) {
         const rawPt = projectionOptions.project(pt.lat, pt.lon);
-        const shiftedPt = projectedRoute.pointAtDistance(
-          pt.mile * METERS_PER_MILE,
-        );
+        const shiftedPt = projectedRoute.pointAtDistance(pt.mile * unitMeters);
         if (rawPt && shiftedPt) {
           offsetX = shiftedPt.x - rawPt.x;
           offsetY = shiftedPt.y - rawPt.y;
@@ -351,7 +360,7 @@ export function routeEndpointMarkerItems(
       }
 
       items.push({
-        id: `${route.id}-mile-${pt.mile}`,
+        id: `${route.id}-${markerKeyPrefix}-${pt.mile}`,
         lat: pt.lat,
         lon: pt.lon,
         iconId: "circle",

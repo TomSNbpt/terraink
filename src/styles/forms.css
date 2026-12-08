@@ -3396,7 +3396,7 @@ button.location-clear-btn:focus-visible {
 .poster-route-overlay {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: 3;
   pointer-events: none;
   overflow: hidden;
 }

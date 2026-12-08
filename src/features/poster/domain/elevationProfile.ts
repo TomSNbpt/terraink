@@ -9,7 +9,7 @@ export type ElevationProfileUnit = "ft" | "m";
 export type ElevationDataSource = "gpx" | "dem";
 
 export interface ElevationProfileConfig {
-  /** Master toggle for rendering the elevation profile (shown only when Poster text is OFF). */
+  /** Master toggle for rendering the elevation profile. */
   enabled: boolean;
   /** Vertical placement from bottom (0) to top (100) of the poster trim area. */
   positionY: number;
@@ -156,6 +156,7 @@ export function isElevationProfileDefault(
   return areElevationProfilesEqual(config, {
     ...DEFAULT_ELEVATION_PROFILE,
     enabled: config.enabled,
+    unit: config.unit,
   });
 }
 
@@ -561,6 +562,12 @@ export interface ElevationProfileLayout {
   startValue: string;
   finishLabel: string;
   finishValue: string;
+  gainLabel: string;
+  gainValue: string;
+  maxLabel: string;
+  maxValue: string;
+  gainCenterX: number;
+  maxCenterX: number;
   statsText: string;
   unitSuffix: string;
 }
@@ -641,6 +648,12 @@ export function computeElevationProfileLayout(
   const unitSuffix = data.unit === "ft" ? "FT" : "M";
   const footerTopY = baselineY + labelFontSize * 1.25;
   const footerSubY = footerTopY + valueFontSize * 1.15;
+  const gainCenterX = config.showStartFinish
+    ? plotX + plotWidth * 0.36
+    : plotX + plotWidth * 0.38;
+  const maxCenterX = config.showStartFinish
+    ? plotX + plotWidth * 0.64
+    : plotX + plotWidth * 0.62;
 
   return {
     boxX,
@@ -667,6 +680,12 @@ export function computeElevationProfileLayout(
     startValue: `${formatElevationNumber(data.startElevation)} ${unitSuffix}`,
     finishLabel: "FINISH ELEVATION",
     finishValue: `${formatElevationNumber(data.finishElevation)} ${unitSuffix}`,
+    gainLabel: "TOTAL GAIN",
+    gainValue: `+${formatElevationNumber(data.elevationGain)} ${unitSuffix}`,
+    maxLabel: "MAX ELEVATION",
+    maxValue: `${formatElevationNumber(data.maxElevation)} ${unitSuffix}`,
+    gainCenterX,
+    maxCenterX,
     statsText: `GAIN +${formatElevationNumber(data.elevationGain)} ${unitSuffix}  ·  MAX ${formatElevationNumber(data.maxElevation)} ${unitSuffix}`,
     unitSuffix,
   };

@@ -21,6 +21,8 @@ import {
 } from "@/features/routes/infrastructure/helpers";
 import { resolveProjectedRouteGeometry } from "@/features/routes/infrastructure/overlapSeparation";
 import {
+  createMaplibre3dRouteProjector,
+  densifyRoutesFor3dTerrain,
   isLngLatOccludedByTerrain,
   isRoute3dLayerId,
 } from "@/features/routes/infrastructure/maplibre3dRoutes";
@@ -34,6 +36,8 @@ import {
   computeCityFontScale,
   computePosterTextLayout,
   formatCityLabel,
+  posterTextStrokeWidthToEm,
+  resolvePosterTextStrokeColor,
   resolvePosterTextVisibility,
 } from "@/features/poster/domain/textLayout";
 import type { TrimRect } from "@/features/layout/domain/bleed";
@@ -69,6 +73,12 @@ interface VectorSvgOptions {
   showPosterCity?: boolean;
   showPosterCountry?: boolean;
   showPosterCoords?: boolean;
+  posterTextPositionEnabled?: boolean;
+  posterTextPositionY?: number;
+  posterTextScale?: number;
+  posterTextStrokeEnabled?: boolean;
+  posterTextStrokeWidth?: number;
+  posterTextStrokeColor?: string;
   showOverlay: boolean;
   overlayGradients?: OverlayGradientsConfig;
   elevationProfile?: ElevationProfileConfig;
@@ -788,6 +798,12 @@ export async function createVectorSvgBlobFromMap({
   showPosterCity,
   showPosterCountry,
   showPosterCoords,
+  posterTextPositionEnabled,
+  posterTextPositionY,
+  posterTextScale,
+  posterTextStrokeEnabled,
+  posterTextStrokeWidth,
+  posterTextStrokeColor,
   showOverlay,
   overlayGradients = DEFAULT_OVERLAY_GRADIENTS,
   elevationProfile,
@@ -1384,13 +1400,27 @@ export async function createVectorSvgBlobFromMap({
         const opacityAttr =
           route.opacity < 0.999 ? ` stroke-opacity="${fmt(route.opacity)}"` : "";
 
-        const { segments: projectedSegments } = resolveProjectedRouteGeometry(
-          route,
-          projectExportWithOcclusion ??
-            ((lat, lon) => {
+        const isTerrain3d = Boolean(exportMap.getTerrain());
+        const routeForProjection = isTerrain3d
+          ? densifyRoutesFor3dTerrain([route], exportMap, { maxEdgePx: 12 })[0]!
+          : route;
+        const routeProjector = useMapProjector
+          ? createMaplibre3dRouteProjector(exportMap, {
+              scaleX: markerScaleX,
+              scaleY: markerScaleY,
+              viewportWidth: exportWidth,
+              viewportHeight: exportHeight,
+              checkOcclusion: isTerrain3d,
+              occlusionStridePx: 4,
+            })
+          : (lat: number, lon: number) => {
               const pt = projectMarkerToCanvas(lat, lon, markerProjection);
               return { x: pt.x * markerScaleX, y: pt.y * markerScaleY };
-            }),
+            };
+
+        const { segments: projectedSegments } = resolveProjectedRouteGeometry(
+          routeForProjection,
+          routeProjector,
           widthScale,
         );
 
@@ -1443,16 +1473,20 @@ export async function createVectorSvgBlobFromMap({
     if (visibleRoutes.length > 0 && markerIcons.length > 0) {
       for (let routeIdx = 0; routeIdx < visibleRoutes.length; routeIdx += 1) {
         const route = visibleRoutes[routeIdx];
-        const endpointItems = routeEndpointMarkerItems([route], {
-          project:
-            projectExportUnoccluded ??
-            ((lat, lon) => {
-              const p = projectMarkerToCanvas(lat, lon, markerProjection);
-              return { x: p.x * markerScaleX, y: p.y * markerScaleY };
-            }),
-          sizeScale: Math.max(markerScaleX, markerScaleY) * markerSizeScale,
-          strokeScale: ((markerScaleX + markerScaleY) / 2) * markerSizeScale,
-        });
+        const endpointItems = routeEndpointMarkerItems(
+          [route],
+          {
+            project:
+              projectExportUnoccluded ??
+              ((lat, lon) => {
+                const p = projectMarkerToCanvas(lat, lon, markerProjection);
+                return { x: p.x * markerScaleX, y: p.y * markerScaleY };
+              }),
+            sizeScale: Math.max(markerScaleX, markerScaleY) * markerSizeScale,
+            strokeScale: ((markerScaleX + markerScaleY) / 2) * markerSizeScale,
+          },
+          elevationProfile?.unit ?? "ft",
+        );
         if (endpointItems.length === 0) continue;
         const baseLabel = route.label?.trim() || `Route ${routeIdx + 1}`;
         const baseSlug = sanitizeLayerId(baseLabel) || `route-${routeIdx + 1}`;
@@ -1513,38 +1547,60 @@ export async function createVectorSvgBlobFromMap({
         showCountry: showPosterCountry,
         showCoords: showPosterCoords,
       }),
+      {
+        enabled: Boolean(posterTextPositionEnabled),
+        positionY: posterTextPositionY ?? 0,
+      },
+      posterTextScale,
     );
 
     if (textLayout.hasAnyText) {
       const cityLabel = formatCityLabel(displayCity);
       const cityFontSize =
-        CITY_FONT_BASE_PX * dimScale * computeCityFontScale(displayCity);
-      const countryFontSize = COUNTRY_FONT_BASE_PX * dimScale;
-      const coordinateFontSize = COORDS_FONT_BASE_PX * dimScale;
+        CITY_FONT_BASE_PX *
+        dimScale *
+        computeCityFontScale(displayCity) *
+        textLayout.fontScale;
+      const countryFontSize =
+        COUNTRY_FONT_BASE_PX * dimScale * textLayout.fontScale;
+      const coordinateFontSize =
+        COORDS_FONT_BASE_PX * dimScale * textLayout.fontScale;
       const centerX = tx + tw * 0.5;
       const cityY = ty + th * textLayout.cityYRatio;
       const lineY = ty + th * textLayout.dividerYRatio;
       const countryY = ty + th * textLayout.countryYRatio;
       const coordinatesY = ty + th * textLayout.coordsYRatio;
 
+      const strokeActive = Boolean(posterTextStrokeEnabled);
+      const strokeEm = strokeActive
+        ? posterTextStrokeWidthToEm(posterTextStrokeWidth)
+        : 0;
+      const strokeColor = strokeActive
+        ? resolvePosterTextStrokeColor(posterTextStrokeColor, theme.ui?.bg)
+        : "";
+      const strokeAttrs = (fontSize: number) =>
+        strokeActive
+          ? ` stroke="${escapeXml(strokeColor)}" stroke-width="${fmt(fontSize * strokeEm)}" stroke-linejoin="round" paint-order="stroke fill"`
+          : "";
+
       if (textLayout.showCity) {
         textElements.push(
-          `  <text x="${fmt(centerX)}" y="${fmt(cityY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}" font-family="${escapeXml(titleFontFamily)}" font-size="${fmt(cityFontSize)}" font-weight="700">${escapeXml(cityLabel)}</text>`,
+          `  <text x="${fmt(centerX)}" y="${fmt(cityY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}"${strokeAttrs(cityFontSize)} font-family="${escapeXml(titleFontFamily)}" font-size="${fmt(cityFontSize)}" font-weight="700">${escapeXml(cityLabel)}</text>`,
         );
       }
       if (textLayout.showDivider) {
         textElements.push(
-          `  <line x1="${fmt(tx + tw * 0.4)}" y1="${fmt(lineY)}" x2="${fmt(tx + tw * 0.6)}" y2="${fmt(lineY)}" stroke="${escapeXml(textColor)}" stroke-width="${fmt(3 * dimScale)}" />`,
+          `  <line x1="${fmt(tx + tw * 0.4)}" y1="${fmt(lineY)}" x2="${fmt(tx + tw * 0.6)}" y2="${fmt(lineY)}" stroke="${escapeXml(textColor)}" stroke-width="${fmt(3 * dimScale * Math.sqrt(textLayout.fontScale))}" />`,
         );
       }
       if (textLayout.showCountry) {
         textElements.push(
-          `  <text x="${fmt(centerX)}" y="${fmt(countryY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}" font-family="${escapeXml(titleFontFamily)}" font-size="${fmt(countryFontSize)}" font-weight="300">${escapeXml(displayCountry.toUpperCase())}</text>`,
+          `  <text x="${fmt(centerX)}" y="${fmt(countryY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}"${strokeAttrs(countryFontSize)} font-family="${escapeXml(titleFontFamily)}" font-size="${fmt(countryFontSize)}" font-weight="300">${escapeXml(displayCountry.toUpperCase())}</text>`,
         );
       }
       if (textLayout.showCoords) {
         textElements.push(
-          `  <text x="${fmt(centerX)}" y="${fmt(coordinatesY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}" fill-opacity="0.75" font-family="${escapeXml(bodyFontFamily)}" font-size="${fmt(coordinateFontSize)}" font-weight="400">${escapeXml(formatCoordinates(center.lat, center.lon))}</text>`,
+          `  <text x="${fmt(centerX)}" y="${fmt(coordinatesY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}"${strokeAttrs(coordinateFontSize)} opacity="0.75" font-family="${escapeXml(bodyFontFamily)}" font-size="${fmt(coordinateFontSize)}" font-weight="400">${escapeXml(formatCoordinates(center.lat, center.lon))}</text>`,
         );
       }
     }
@@ -1555,7 +1611,7 @@ export async function createVectorSvgBlobFromMap({
       );
     }
 
-    if (!showPosterText && elevationProfile?.enabled && elevationProfileData) {
+    if (elevationProfile?.enabled && elevationProfileData) {
       const elevationGroup = buildElevationProfileSvgGroup(
         exportWidth,
         exportHeight,

@@ -20,7 +20,10 @@ import {
   type Map3DRef,
 } from "@vis.gl/react-google-maps/3d";
 import type { Route } from "@/features/routes/domain/types";
-import { routeEndpointMarkerItems } from "@/features/routes/infrastructure/helpers";
+import {
+  routeEndpointMarkerItems,
+  type RouteDistanceUnit,
+} from "@/features/routes/infrastructure/helpers";
 import type { MarkerItem } from "@/features/markers/domain/types";
 import { MAP_MAX_PITCH } from "@/features/map/infrastructure/constants";
 
@@ -48,6 +51,7 @@ interface GoogleMap3DViewProps {
   cameraSyncSeq: number;
   routes: Route[];
   showRoutes: boolean;
+  distanceUnit?: RouteDistanceUnit;
   markers: MarkerItem[];
   showMarkers: boolean;
   onCameraMove: (camera: Google3DCameraState) => void;
@@ -161,6 +165,7 @@ export default function GoogleMap3DView({
   cameraSyncSeq,
   routes,
   showRoutes,
+  distanceUnit = "ft",
   markers,
   showMarkers,
   onCameraMove,
@@ -338,10 +343,10 @@ export default function GoogleMap3DView({
 
   const visibleRouteEndpointMarkers = useMemo(() => {
     if (!showRoutes || routes.length === 0) return [];
-    return routeEndpointMarkerItems(routes).filter(
+    return routeEndpointMarkerItems(routes, undefined, distanceUnit).filter(
       (item) => Number.isFinite(item.lat) && Number.isFinite(item.lon),
     );
-  }, [routes, showRoutes]);
+  }, [routes, showRoutes, distanceUnit]);
 
   const visibleMarkers = useMemo(() => {
     if (!showMarkers || markers.length === 0) return [];

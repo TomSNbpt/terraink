@@ -32,6 +32,12 @@ export async function compositeExport(
     showPosterCity,
     showPosterCountry,
     showPosterCoords,
+    posterTextPositionEnabled,
+    posterTextPositionY,
+    posterTextScale,
+    posterTextStrokeEnabled,
+    posterTextStrokeWidth,
+    posterTextStrokeColor,
     showOverlay = true,
     overlayGradients,
     elevationProfile,
@@ -47,6 +53,7 @@ export async function compositeExport(
     projectPoint,
     routes = [],
     routesRenderedInMap = false,
+    routesOverlayCanvas,
     trimRect,
   } = options;
 
@@ -77,8 +84,10 @@ export async function compositeExport(
         projectPoint(lat, lon, { checkOcclusion: true })
     : undefined;
 
-  // 3. Routes (below markers; skipped when 3D MapLibre draped routes are already baked in)
-  if (!routesRenderedInMap && routes.length > 0 && markerProjection) {
+  // 3. Routes (above overlay gradients, below route distance markers & user markers)
+  if (routesOverlayCanvas) {
+    ctx.drawImage(routesOverlayCanvas, 0, 0);
+  } else if (!routesRenderedInMap && routes.length > 0 && markerProjection) {
     drawRoutesOnCanvas(
       ctx,
       routes,
@@ -90,18 +99,22 @@ export async function compositeExport(
     );
   }
 
-  // 4. Route mile markers & endpoint markers (between route lines and user markers)
+  // 4. Route mile/km markers & endpoint markers (between route lines and user markers)
   if (routes.length > 0 && markerIcons.length > 0 && markerProjection) {
-    const endpointItems = routeEndpointMarkerItems(routes, {
-      project:
-        projectUnoccluded ??
-        ((lat, lon) => {
-          const p = projectMarkerToCanvas(lat, lon, markerProjection);
-          return { x: p.x * markerScaleX, y: p.y * markerScaleY };
-        }),
-      sizeScale: Math.max(markerScaleX, markerScaleY) * markerSizeScale,
-      strokeScale: ((markerScaleX + markerScaleY) / 2) * markerSizeScale,
-    });
+    const endpointItems = routeEndpointMarkerItems(
+      routes,
+      {
+        project:
+          projectUnoccluded ??
+          ((lat, lon) => {
+            const p = projectMarkerToCanvas(lat, lon, markerProjection);
+            return { x: p.x * markerScaleX, y: p.y * markerScaleY };
+          }),
+        sizeScale: Math.max(markerScaleX, markerScaleY) * markerSizeScale,
+        strokeScale: ((markerScaleX + markerScaleY) / 2) * markerSizeScale,
+      },
+      elevationProfile?.unit ?? "ft",
+    );
     if (endpointItems.length > 0) {
       await drawMarkersOnCanvas(
         ctx,
@@ -149,10 +162,20 @@ export async function compositeExport(
       showCountry: showPosterCountry,
       showCoords: showPosterCoords,
     },
+    {
+      enabled: Boolean(posterTextPositionEnabled),
+      positionY: posterTextPositionY ?? 0,
+    },
+    posterTextScale,
+    {
+      enabled: Boolean(posterTextStrokeEnabled),
+      width: posterTextStrokeWidth,
+      color: posterTextStrokeColor,
+    },
   );
 
-  // 7. Elevation profile (shown only when Poster text is OFF)
-  if (!showPosterText && elevationProfile?.enabled && elevationProfileData) {
+  // 7. Elevation profile (can be displayed independently or alongside poster text)
+  if (elevationProfile?.enabled && elevationProfileData) {
     drawElevationProfileOnCanvas(
       ctx,
       width,

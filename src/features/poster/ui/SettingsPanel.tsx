@@ -279,6 +279,20 @@ export default function SettingsPanel({
                   effectiveTheme={effectiveTheme}
                   routes={state.routes}
                   onChange={handleChange}
+                  onPosterTextScaleChange={(scale) =>
+                    dispatch({
+                      type: "SET_FIELD",
+                      name: "posterTextScale",
+                      value: String(scale),
+                    })
+                  }
+                  onPosterTextStrokeColorChange={(color) =>
+                    dispatch({
+                      type: "SET_FIELD",
+                      name: "posterTextStrokeColor",
+                      value: color,
+                    })
+                  }
                   onOverlayGradientsChange={(overlayGradients) =>
                     dispatch({
                       type: "SET_OVERLAY_GRADIENTS",

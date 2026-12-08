@@ -10,7 +10,6 @@ import { useElevationProfileData } from "@/features/poster/application/useElevat
 
 interface ElevationProfileOverlayProps {
   config: ElevationProfileConfig;
-  showPosterText: boolean;
   routes: Route[];
   theme: ResolvedTheme;
   fontFamily: string;
@@ -23,18 +22,17 @@ function formatNum(n: number): string {
 
 /**
  * Live SVG elevation profile overlay rendered over the poster preview
- * ONLY when Poster text is OFF and the Elevation profile toggle is ON.
+ * whenever the Elevation profile toggle is ON.
  * Shares exact geometry math with Canvas PNG/PDF and Vector SVG exports.
  */
 export default function ElevationProfileOverlay({
   config,
-  showPosterText,
   routes,
   theme,
   fontFamily,
   aspect,
 }: ElevationProfileOverlayProps) {
-  const isVisible = !showPosterText && config.enabled;
+  const isVisible = config.enabled;
   const { primaryRoute, data } = useElevationProfileData(
     routes,
     config,
@@ -211,24 +209,51 @@ export default function ElevationProfileOverlay({
           </g>
         ) : null}
 
-        {/* Total elevation gain & max elevation stats */}
+        {/* Total elevation gain & max elevation stats (aligned with Start & Finish rows) */}
         {config.showStats ? (
-          <text
-            x={layout.plotX + layout.plotWidth * 0.5}
-            y={
-              config.showStartFinish
-                ? (layout.footerTopY + layout.footerSubY) * 0.52
-                : layout.footerTopY + layout.valueFontSize * 0.35
-            }
-            textAnchor="middle"
-            fill={textColor}
-            fontFamily={monoFont}
-            fontSize={layout.labelFontSize * 1.05}
-            fontWeight={600}
-            letterSpacing="0.04em"
-          >
-            {layout.statsText}
-          </text>
+          <g fill={textColor} fontFamily={labelFont}>
+            <text
+              x={layout.gainCenterX}
+              y={layout.footerTopY}
+              textAnchor="middle"
+              fontSize={layout.labelFontSize}
+              fontWeight={600}
+              letterSpacing="0.06em"
+              fillOpacity={0.82}
+            >
+              {layout.gainLabel}
+            </text>
+            <text
+              x={layout.gainCenterX}
+              y={layout.footerSubY}
+              textAnchor="middle"
+              fontSize={layout.valueFontSize}
+              fontWeight={700}
+            >
+              {layout.gainValue}
+            </text>
+
+            <text
+              x={layout.maxCenterX}
+              y={layout.footerTopY}
+              textAnchor="middle"
+              fontSize={layout.labelFontSize}
+              fontWeight={600}
+              letterSpacing="0.06em"
+              fillOpacity={0.82}
+            >
+              {layout.maxLabel}
+            </text>
+            <text
+              x={layout.maxCenterX}
+              y={layout.footerSubY}
+              textAnchor="middle"
+              fontSize={layout.valueFontSize}
+              fontWeight={700}
+            >
+              {layout.maxValue}
+            </text>
+          </g>
         ) : null}
       </svg>
     </div>

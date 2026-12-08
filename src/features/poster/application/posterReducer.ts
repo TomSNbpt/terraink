@@ -17,6 +17,11 @@ import {
   cloneElevationProfile,
   type ElevationProfileConfig,
 } from "@/features/poster/domain/elevationProfile";
+import {
+  clampPosterTextPositionY,
+  clampPosterTextScale,
+  clampPosterTextStrokeWidth,
+} from "@/features/poster/domain/textLayout";
 import { resolveDisplaySubtitle } from "@/features/location/domain/displaySubtitle";
 import type {
   MarkerDefaults,
@@ -98,6 +103,12 @@ export interface PosterForm {
   showPosterCity: boolean;
   showPosterCountry: boolean;
   showPosterCoords: boolean;
+  posterTextPositionEnabled: boolean;
+  posterTextPositionY: number;
+  posterTextScale: number;
+  posterTextStrokeEnabled: boolean;
+  posterTextStrokeWidth: number;
+  posterTextStrokeColor: string;
   includeCredits: boolean;
   includeLandcover: boolean;
   includeBuildings: boolean;
@@ -346,6 +357,14 @@ export function posterReducer(
         nextForm.showPosterCity = enabled;
         nextForm.showPosterCountry = enabled;
         nextForm.showPosterCoords = enabled;
+      } else if (action.name === "posterTextPositionY") {
+        nextForm.posterTextPositionY = clampPosterTextPositionY(action.value);
+      } else if (action.name === "posterTextScale") {
+        nextForm.posterTextScale = clampPosterTextScale(action.value);
+      } else if (action.name === "posterTextStrokeWidth") {
+        nextForm.posterTextStrokeWidth = clampPosterTextStrokeWidth(
+          action.value,
+        );
       }
 
       if (
@@ -434,6 +453,22 @@ export function posterReducer(
         nextForm.showPosterCity = enabled;
         nextForm.showPosterCountry = enabled;
         nextForm.showPosterCoords = enabled;
+      }
+
+      if ("posterTextPositionY" in action.fields) {
+        nextForm.posterTextPositionY = clampPosterTextPositionY(
+          action.fields.posterTextPositionY,
+        );
+      }
+      if ("posterTextScale" in action.fields) {
+        nextForm.posterTextScale = clampPosterTextScale(
+          action.fields.posterTextScale,
+        );
+      }
+      if ("posterTextStrokeWidth" in action.fields) {
+        nextForm.posterTextStrokeWidth = clampPosterTextStrokeWidth(
+          action.fields.posterTextStrokeWidth,
+        );
       }
 
       if (
@@ -1407,6 +1442,19 @@ export function posterReducer(
         showPosterText: Boolean(
           showPosterCity || showPosterCountry || showPosterCoords,
         ),
+        posterTextPositionEnabled: Boolean(snap.form.posterTextPositionEnabled),
+        posterTextPositionY: clampPosterTextPositionY(
+          snap.form.posterTextPositionY,
+        ),
+        posterTextScale: clampPosterTextScale(snap.form.posterTextScale),
+        posterTextStrokeEnabled: Boolean(snap.form.posterTextStrokeEnabled),
+        posterTextStrokeWidth: clampPosterTextStrokeWidth(
+          snap.form.posterTextStrokeWidth,
+        ),
+        posterTextStrokeColor:
+          typeof snap.form.posterTextStrokeColor === "string"
+            ? snap.form.posterTextStrokeColor
+            : "",
         ...(shouldPausePlaceNames ? { includePlaceNames: false } : {}),
       };
 

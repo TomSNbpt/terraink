@@ -9,9 +9,11 @@ import {
   getRouteMileMarkerInterval,
   getRouteMileMarkerSize,
   getSuggestedRouteMileMarkerInterval,
+  METERS_PER_MILE,
   resolveRouteOutline,
   resolveRouteOutline2,
   routeLengthMeters,
+  type RouteDistanceUnit,
 } from "@/features/routes/infrastructure/helpers";
 import {
   DEFAULT_ROUTE_ENDPOINT_OUTLINE_ENABLED,
@@ -57,8 +59,15 @@ interface RouteColorPickerState {
   target: "route" | "outline" | "outline2";
 }
 
-function formatRouteDistance(meters: number): string {
+function formatRouteDistance(
+  meters: number,
+  unit: RouteDistanceUnit,
+): string {
   if (!Number.isFinite(meters) || meters <= 0) return "—";
+  if (unit === "ft") {
+    const miles = meters / METERS_PER_MILE;
+    return miles < 10 ? `${miles.toFixed(2)} mi` : `${miles.toFixed(1)} mi`;
+  }
   if (meters < 1000) return `${Math.round(meters)} m`;
   const km = meters / 1000;
   return km < 10 ? `${km.toFixed(2)} km` : `${km.toFixed(1)} km`;
@@ -81,6 +90,9 @@ function swatchIconColor(hex: string): string {
 export default function RouteStylingSection() {
   const { state, dispatch, effectiveTheme } = usePosterContext();
   const { routes, customMarkerIcons } = state;
+  const distanceUnit = state.form.elevationProfile.unit;
+  const isMetric = distanceUnit === "m";
+  const unitAbbr = isMetric ? "km" : "mi";
 
   const [openRouteId, setOpenRouteId] = useState<string | null>(null);
   const [collapsedSingleRouteId, setCollapsedSingleRouteId] = useState<
@@ -250,7 +262,10 @@ export default function RouteStylingSection() {
             outline2.color,
             palette,
           );
-          const distanceLabel = formatRouteDistance(routeLengthMeters(route));
+          const distanceLabel = formatRouteDistance(
+            routeLengthMeters(route),
+            distanceUnit,
+          );
           const endpointKind =
             activeEndpoint?.routeId === route.id ? activeEndpoint.kind : null;
           const isEditingEndpoint = endpointKind !== null;
@@ -622,9 +637,9 @@ export default function RouteStylingSection() {
 
                   <label className="toggle-field">
                     <span>
-                      Mile markers
+                      {isMetric ? "Kilometer markers" : "Mile markers"}
                       {route.showMileMarkers
-                        ? ` (${getRouteMileMarkerInterval(route)} mi)`
+                        ? ` (${getRouteMileMarkerInterval(route)} ${unitAbbr})`
                         : ""}
                     </span>
                     <span className="theme-switch">
@@ -642,7 +657,10 @@ export default function RouteStylingSection() {
                             route.mileMarkerInterval === undefined
                               ? {
                                   mileMarkerInterval:
-                                    getSuggestedRouteMileMarkerInterval(route),
+                                    getSuggestedRouteMileMarkerInterval(
+                                      route,
+                                      distanceUnit,
+                                    ),
                                 }
                               : {}),
                           });
@@ -658,13 +676,17 @@ export default function RouteStylingSection() {
                         <label>
                           <span>Interval</span>
                           <span className="route-card__value">
-                            Every {getRouteMileMarkerInterval(route)} mi
+                            Every {getRouteMileMarkerInterval(route)} {unitAbbr}
                           </span>
                         </label>
                         <div
                           className="route-card__style-toggle route-card__interval-toggle"
                           role="group"
-                          aria-label="Mile marker interval"
+                          aria-label={
+                            isMetric
+                              ? "Kilometer marker interval"
+                              : "Mile marker interval"
+                          }
                         >
                           {ROUTE_MILE_MARKER_INTERVALS.map((interval) => {
                             const isActive =
@@ -709,7 +731,11 @@ export default function RouteStylingSection() {
 
                       <div className="route-card__field">
                         <label htmlFor={`route-mile-size-${route.id}`}>
-                          <span>Mile marker size</span>
+                          <span>
+                            {isMetric
+                              ? "Kilometer marker size"
+                              : "Mile marker size"}
+                          </span>
                           <span className="route-card__value">
                             {getRouteMileMarkerSize(route)}px
                           </span>

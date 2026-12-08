@@ -1,12 +1,17 @@
+import type { CSSProperties } from "react";
 import { formatCoordinates } from "@/shared/geo/posterBounds";
 import {
   TEXT_DIMENSION_REFERENCE_PX,
   CITY_FONT_BASE_PX,
   COUNTRY_FONT_BASE_PX,
   COORDS_FONT_BASE_PX,
+  DEFAULT_POSTER_TEXT_SCALE,
+  DEFAULT_POSTER_TEXT_STROKE_WIDTH,
   formatCityLabel,
   computeCityFontScale,
   computePosterTextLayout,
+  posterTextStrokeWidthToEm,
+  resolvePosterTextStrokeColor,
   resolvePosterTextVisibility,
 } from "@/features/poster/domain/textLayout";
 
@@ -17,11 +22,18 @@ interface PosterTextOverlayProps {
   lon: number;
   fontFamily: string;
   textColor: string;
+  bgColor?: string;
   landColor?: string;
   showPosterText: boolean;
   showPosterCity?: boolean;
   showPosterCountry?: boolean;
   showPosterCoords?: boolean;
+  posterTextPositionEnabled?: boolean;
+  posterTextPositionY?: number;
+  posterTextScale?: number;
+  posterTextStrokeEnabled?: boolean;
+  posterTextStrokeWidth?: number;
+  posterTextStrokeColor?: string;
   includeCredits?: boolean;
   showOverlay?: boolean;
 }
@@ -38,10 +50,17 @@ export default function PosterTextOverlay({
   lon,
   fontFamily,
   textColor,
+  bgColor,
   showPosterText,
   showPosterCity,
   showPosterCountry,
   showPosterCoords,
+  posterTextPositionEnabled,
+  posterTextPositionY,
+  posterTextScale = DEFAULT_POSTER_TEXT_SCALE,
+  posterTextStrokeEnabled = false,
+  posterTextStrokeWidth = DEFAULT_POSTER_TEXT_STROKE_WIDTH,
+  posterTextStrokeColor = "",
 }: PosterTextOverlayProps) {
   const toCqMin = (px: number) => (px / TEXT_DIMENSION_REFERENCE_PX) * 100;
 
@@ -58,12 +77,37 @@ export default function PosterTextOverlay({
       showCountry: showPosterCountry,
       showCoords: showPosterCoords,
     }),
+    {
+      enabled: Boolean(posterTextPositionEnabled),
+      positionY: posterTextPositionY ?? 0,
+    },
+    posterTextScale,
   );
 
   const cityLabel = formatCityLabel(city);
-  const cityFontSize = `${toCqMin(CITY_FONT_BASE_PX) * computeCityFontScale(city)}cqmin`;
-  const countryFontSize = `${toCqMin(COUNTRY_FONT_BASE_PX)}cqmin`;
-  const coordsFontSize = `${toCqMin(COORDS_FONT_BASE_PX)}cqmin`;
+  const cityFontSize = `${toCqMin(CITY_FONT_BASE_PX) * computeCityFontScale(city) * layout.fontScale}cqmin`;
+  const countryFontSize = `${toCqMin(COUNTRY_FONT_BASE_PX) * layout.fontScale}cqmin`;
+  const coordsFontSize = `${toCqMin(COORDS_FONT_BASE_PX) * layout.fontScale}cqmin`;
+
+  const strokeActive = Boolean(posterTextStrokeEnabled);
+  const strokeEm = strokeActive
+    ? posterTextStrokeWidthToEm(posterTextStrokeWidth)
+    : 0;
+  const strokeColor = strokeActive
+    ? resolvePosterTextStrokeColor(posterTextStrokeColor, bgColor)
+    : "";
+  const strokeStyle: CSSProperties = strokeActive
+    ? {
+        WebkitTextStroke: `${strokeEm}em ${strokeColor}`,
+        paintOrder: "stroke fill",
+      }
+    : {};
+  const strokeDataAttrs = strokeActive
+    ? {
+        "data-stroke-color": strokeColor,
+        "data-stroke-width-em": String(strokeEm),
+      }
+    : {};
 
   return (
     <div className="poster-text-overlay" style={{ color: textColor }}>
@@ -72,10 +116,12 @@ export default function PosterTextOverlay({
           {layout.showCity && (
             <p
               className="poster-city"
+              {...strokeDataAttrs}
               style={{
                 fontFamily: titleFont,
                 top: `${layout.cityYRatio * 100}%`,
                 fontSize: cityFontSize,
+                ...strokeStyle,
               }}
             >
               {cityLabel}
@@ -86,6 +132,7 @@ export default function PosterTextOverlay({
               className="poster-divider"
               style={{
                 borderColor: textColor,
+                borderTopWidth: `max(1px, ${toCqMin(3 * Math.sqrt(layout.fontScale))}cqmin)`,
                 top: `${layout.dividerYRatio * 100}%`,
               }}
             />
@@ -93,10 +140,12 @@ export default function PosterTextOverlay({
           {layout.showCountry && (
             <p
               className="poster-country"
+              {...strokeDataAttrs}
               style={{
                 fontFamily: titleFont,
                 top: `${layout.countryYRatio * 100}%`,
                 fontSize: countryFontSize,
+                ...strokeStyle,
               }}
             >
               {country.toUpperCase()}
@@ -105,10 +154,12 @@ export default function PosterTextOverlay({
           {layout.showCoords && (
             <p
               className="poster-coords"
+              {...strokeDataAttrs}
               style={{
                 fontFamily: bodyFont,
                 top: `${layout.coordsYRatio * 100}%`,
                 fontSize: coordsFontSize,
+                ...strokeStyle,
               }}
             >
               {formatCoordinates(lat, lon)}
