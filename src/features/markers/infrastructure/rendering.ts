@@ -121,6 +121,7 @@ export async function drawMarkersOnCanvas(
   scaleX = 1,
   scaleY = 1,
   sizeScale = 1,
+  projectPoint?: (lat: number, lon: number) => { x: number; y: number } | null,
 ) {
   const strokeScale = ((scaleX + scaleY) / 2) * sizeScale;
 
@@ -131,9 +132,20 @@ export async function drawMarkersOnCanvas(
         return null;
       }
 
-      const point = projectMarkerToCanvas(marker.lat, marker.lon, projection);
-      const x = point.x * scaleX + (marker.offsetX ?? 0);
-      const y = point.y * scaleY + (marker.offsetY ?? 0);
+      let x: number;
+      let y: number;
+      if (projectPoint) {
+        const projected = projectPoint(marker.lat, marker.lon);
+        if (!projected) {
+          return null;
+        }
+        x = projected.x + (marker.offsetX ?? 0);
+        y = projected.y + (marker.offsetY ?? 0);
+      } else {
+        const point = projectMarkerToCanvas(marker.lat, marker.lon, projection);
+        x = point.x * scaleX + (marker.offsetX ?? 0);
+        y = point.y * scaleY + (marker.offsetY ?? 0);
+      }
       const size = marker.size * Math.max(scaleX, scaleY) * sizeScale;
       const strokeWidthPx =
         marker.strokeColor &&

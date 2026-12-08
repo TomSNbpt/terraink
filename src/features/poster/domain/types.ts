@@ -7,6 +7,10 @@ import type {
 import type { Route } from "@/features/routes/domain/types";
 import type { TrimRect } from "@/features/layout/domain/bleed";
 import type { OverlayGradientsConfig } from "./overlayGradient";
+import type {
+  ElevationProfileConfig,
+  ElevationProfileData,
+} from "./elevationProfile";
 
 export interface CanvasSize {
   width: number;
@@ -15,6 +19,12 @@ export interface CanvasSize {
   requestedHeight: number;
   downscaleFactor: number;
 }
+
+export type ExportPointProjector = (
+  lat: number,
+  lon: number,
+  options?: { checkOcclusion?: boolean },
+) => { x: number; y: number } | null;
 
 /** Options passed to the export compositor (map snapshot + text overlay). */
 export interface ExportOptions {
@@ -27,8 +37,14 @@ export interface ExportOptions {
   displayContinent?: string;
   fontFamily: string;
   showPosterText: boolean;
+  showPosterCity?: boolean;
+  showPosterCountry?: boolean;
+  showPosterCoords?: boolean;
   showOverlay?: boolean;
   overlayGradients?: OverlayGradientsConfig;
+  elevationProfile?: ElevationProfileConfig;
+  elevationProfileData?: ElevationProfileData | null;
+  elevationPrimaryRoute?: Route | null;
   includeCredits?: boolean;
   markers?: MarkerItem[];
   markerIcons?: MarkerIconDefinition[];
@@ -36,7 +52,9 @@ export interface ExportOptions {
   markerScaleX?: number;
   markerScaleY?: number;
   markerSizeScale?: number;
+  projectPoint?: ExportPointProjector;
   routes?: Route[];
+  routesRenderedInMap?: boolean;
   trimRect?: TrimRect;
 }
 
@@ -46,5 +64,8 @@ export interface Typography {
   displayContinent?: string;
   fontFamily: string;
   showPosterText: boolean;
+  showPosterCity?: boolean;
+  showPosterCountry?: boolean;
+  showPosterCoords?: boolean;
   includeCredits?: boolean;
 }

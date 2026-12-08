@@ -20,24 +20,27 @@ import {
   routeEndpointMarkerItems,
 } from "@/features/routes/infrastructure/helpers";
 import { resolveProjectedRouteGeometry } from "@/features/routes/infrastructure/overlapSeparation";
+import {
+  isLngLatOccludedByTerrain,
+  isRoute3dLayerId,
+} from "@/features/routes/infrastructure/maplibre3dRoutes";
 import type { ResolvedTheme } from "@/features/theme/domain/types";
 import { formatCoordinates } from "@/shared/geo/posterBounds";
 import {
   CITY_FONT_BASE_PX,
   COORDS_FONT_BASE_PX,
   COUNTRY_FONT_BASE_PX,
-  TEXT_CITY_Y_RATIO,
-  TEXT_COORDS_Y_RATIO,
-  TEXT_COUNTRY_Y_RATIO,
   TEXT_DIMENSION_REFERENCE_PX,
-  TEXT_DIVIDER_Y_RATIO,
   computeCityFontScale,
+  computePosterTextLayout,
   formatCityLabel,
+  resolvePosterTextVisibility,
 } from "@/features/poster/domain/textLayout";
 import type { TrimRect } from "@/features/layout/domain/bleed";
 import {
   createOffscreenContainer,
   resolveExportRenderParams,
+  settleLiveMapForExport,
   waitForMapIdle,
   type ExportBleedRenderOptions,
 } from "./exportUtils";
@@ -47,6 +50,11 @@ import {
   resolveEdgeGradientColor,
   type OverlayGradientsConfig,
 } from "@/features/poster/domain/overlayGradient";
+import type {
+  ElevationProfileConfig,
+  ElevationProfileData,
+} from "@/features/poster/domain/elevationProfile";
+import { buildElevationProfileSvgGroup } from "@/features/poster/infrastructure/renderer/elevationProfileRenderer";
 
 interface VectorSvgOptions {
   map: MaplibreMap;
@@ -58,8 +66,14 @@ interface VectorSvgOptions {
   displayCountry: string;
   fontFamily?: string;
   showPosterText: boolean;
+  showPosterCity?: boolean;
+  showPosterCountry?: boolean;
+  showPosterCoords?: boolean;
   showOverlay: boolean;
   overlayGradients?: OverlayGradientsConfig;
+  elevationProfile?: ElevationProfileConfig;
+  elevationProfileData?: ElevationProfileData | null;
+  elevationPrimaryRoute?: Route | null;
   includeCredits: boolean;
   markers: MarkerItem[];
   markerIcons: MarkerIconDefinition[];
@@ -647,6 +661,7 @@ async function renderMarkerItemsToSvgGroup(
   scaleX: number,
   scaleY: number,
   sizeScale: number,
+  projectPoint?: (lat: number, lon: number) => { x: number; y: number } | null,
 ): Promise<string | null> {
   if (items.length === 0 || icons.length === 0) return null;
 
@@ -657,9 +672,18 @@ async function renderMarkerItemsToSvgGroup(
     const icon = icons.find((entry) => entry.id === marker.iconId);
     if (!icon) continue;
 
-    const point = projectMarkerToCanvas(marker.lat, marker.lon, markerProjection);
-    const x = point.x * scaleX + (marker.offsetX ?? 0);
-    const y = point.y * scaleY + (marker.offsetY ?? 0);
+    let x: number;
+    let y: number;
+    if (projectPoint) {
+      const projected = projectPoint(marker.lat, marker.lon);
+      if (!projected) continue;
+      x = projected.x + (marker.offsetX ?? 0);
+      y = projected.y + (marker.offsetY ?? 0);
+    } else {
+      const point = projectMarkerToCanvas(marker.lat, marker.lon, markerProjection);
+      x = point.x * scaleX + (marker.offsetX ?? 0);
+      y = point.y * scaleY + (marker.offsetY ?? 0);
+    }
     const size = marker.size * Math.max(scaleX, scaleY) * sizeScale;
     const imageX = x - size / 2;
     const imageY = y - size / 2;
@@ -761,8 +785,14 @@ export async function createVectorSvgBlobFromMap({
   displayCountry,
   fontFamily,
   showPosterText,
+  showPosterCity,
+  showPosterCountry,
+  showPosterCoords,
   showOverlay,
   overlayGradients = DEFAULT_OVERLAY_GRADIENTS,
+  elevationProfile,
+  elevationProfileData,
+  elevationPrimaryRoute,
   includeCredits: _includeCredits,
   markers,
   markerIcons,
@@ -770,7 +800,7 @@ export async function createVectorSvgBlobFromMap({
   trimRect,
   bleedOptions,
 }: VectorSvgOptions): Promise<Blob> {
-  await waitForMapIdle(map);
+  await settleLiveMapForExport(map);
 
   const {
     center: mapCenter,
@@ -830,6 +860,7 @@ export async function createVectorSvgBlobFromMap({
     }[] = [];
 
     for (const layer of layers) {
+      if (isRoute3dLayerId(layer.id)) continue;
       const visibility = String(
         exportMap.getLayoutProperty(layer.id, "visibility") ?? "visible",
       );
@@ -1302,6 +1333,24 @@ export async function createVectorSvgBlobFromMap({
     const visibleRoutes = routes.filter(
       (route) => route.visible && route.segments.length > 0,
     );
+    const useMapProjector = pitch > 0.01 || Boolean(exportMap.getTerrain());
+    const projectExportUnoccluded = useMapProjector
+      ? (lat: number, lon: number) => {
+          try {
+            const pt = exportMap.project([lon, lat]);
+            if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return null;
+            return { x: pt.x * markerScaleX, y: pt.y * markerScaleY };
+          } catch {
+            return null;
+          }
+        }
+      : undefined;
+    const projectExportWithOcclusion = useMapProjector
+      ? (lat: number, lon: number) => {
+          if (isLngLatOccludedByTerrain(exportMap, lat, lon)) return null;
+          return projectExportUnoccluded ? projectExportUnoccluded(lat, lon) : null;
+        }
+      : undefined;
 
     if (visibleRoutes.length > 0) {
       const widthScale = ((markerScaleX + markerScaleY) / 2) * markerSizeScale;
@@ -1337,10 +1386,11 @@ export async function createVectorSvgBlobFromMap({
 
         const { segments: projectedSegments } = resolveProjectedRouteGeometry(
           route,
-          (lat, lon) => {
-            const pt = projectMarkerToCanvas(lat, lon, markerProjection);
-            return { x: pt.x * markerScaleX, y: pt.y * markerScaleY };
-          },
+          projectExportWithOcclusion ??
+            ((lat, lon) => {
+              const pt = projectMarkerToCanvas(lat, lon, markerProjection);
+              return { x: pt.x * markerScaleX, y: pt.y * markerScaleY };
+            }),
           widthScale,
         );
 
@@ -1394,10 +1444,12 @@ export async function createVectorSvgBlobFromMap({
       for (let routeIdx = 0; routeIdx < visibleRoutes.length; routeIdx += 1) {
         const route = visibleRoutes[routeIdx];
         const endpointItems = routeEndpointMarkerItems([route], {
-          project: (lat, lon) => {
-            const p = projectMarkerToCanvas(lat, lon, markerProjection);
-            return { x: p.x * markerScaleX, y: p.y * markerScaleY };
-          },
+          project:
+            projectExportUnoccluded ??
+            ((lat, lon) => {
+              const p = projectMarkerToCanvas(lat, lon, markerProjection);
+              return { x: p.x * markerScaleX, y: p.y * markerScaleY };
+            }),
           sizeScale: Math.max(markerScaleX, markerScaleY) * markerSizeScale,
           strokeScale: ((markerScaleX + markerScaleY) / 2) * markerSizeScale,
         });
@@ -1412,6 +1464,7 @@ export async function createVectorSvgBlobFromMap({
           markerScaleX,
           markerScaleY,
           markerSizeScale,
+          projectExportWithOcclusion,
         );
         if (endpointGroup) {
           const layerLabel = escapeXml(`Route Endpoints: ${baseLabel}`);
@@ -1434,6 +1487,7 @@ export async function createVectorSvgBlobFromMap({
         markerScaleX,
         markerScaleY,
         markerSizeScale,
+        projectExportWithOcclusion,
       );
       if (markerGroup) overlayGroups.push(markerGroup);
     }
@@ -1453,36 +1507,68 @@ export async function createVectorSvgBlobFromMap({
       Math.min(tw, th) / TEXT_DIMENSION_REFERENCE_PX,
     );
 
-    if (showPosterText) {
+    const textLayout = computePosterTextLayout(
+      resolvePosterTextVisibility(showPosterText, {
+        showCity: showPosterCity,
+        showCountry: showPosterCountry,
+        showCoords: showPosterCoords,
+      }),
+    );
+
+    if (textLayout.hasAnyText) {
       const cityLabel = formatCityLabel(displayCity);
       const cityFontSize =
         CITY_FONT_BASE_PX * dimScale * computeCityFontScale(displayCity);
       const countryFontSize = COUNTRY_FONT_BASE_PX * dimScale;
       const coordinateFontSize = COORDS_FONT_BASE_PX * dimScale;
       const centerX = tx + tw * 0.5;
-      const cityY = ty + th * TEXT_CITY_Y_RATIO;
-      const lineY = ty + th * TEXT_DIVIDER_Y_RATIO;
-      const countryY = ty + th * TEXT_COUNTRY_Y_RATIO;
-      const coordinatesY = ty + th * TEXT_COORDS_Y_RATIO;
+      const cityY = ty + th * textLayout.cityYRatio;
+      const lineY = ty + th * textLayout.dividerYRatio;
+      const countryY = ty + th * textLayout.countryYRatio;
+      const coordinatesY = ty + th * textLayout.coordsYRatio;
 
-      textElements.push(
-        `  <text x="${fmt(centerX)}" y="${fmt(cityY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}" font-family="${escapeXml(titleFontFamily)}" font-size="${fmt(cityFontSize)}" font-weight="700">${escapeXml(cityLabel)}</text>`,
-      );
-      textElements.push(
-        `  <line x1="${fmt(tx + tw * 0.4)}" y1="${fmt(lineY)}" x2="${fmt(tx + tw * 0.6)}" y2="${fmt(lineY)}" stroke="${escapeXml(textColor)}" stroke-width="${fmt(3 * dimScale)}" />`,
-      );
-      textElements.push(
-        `  <text x="${fmt(centerX)}" y="${fmt(countryY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}" font-family="${escapeXml(titleFontFamily)}" font-size="${fmt(countryFontSize)}" font-weight="300">${escapeXml(displayCountry.toUpperCase())}</text>`,
-      );
-      textElements.push(
-        `  <text x="${fmt(centerX)}" y="${fmt(coordinatesY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}" fill-opacity="0.75" font-family="${escapeXml(bodyFontFamily)}" font-size="${fmt(coordinateFontSize)}" font-weight="400">${escapeXml(formatCoordinates(center.lat, center.lon))}</text>`,
-      );
+      if (textLayout.showCity) {
+        textElements.push(
+          `  <text x="${fmt(centerX)}" y="${fmt(cityY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}" font-family="${escapeXml(titleFontFamily)}" font-size="${fmt(cityFontSize)}" font-weight="700">${escapeXml(cityLabel)}</text>`,
+        );
+      }
+      if (textLayout.showDivider) {
+        textElements.push(
+          `  <line x1="${fmt(tx + tw * 0.4)}" y1="${fmt(lineY)}" x2="${fmt(tx + tw * 0.6)}" y2="${fmt(lineY)}" stroke="${escapeXml(textColor)}" stroke-width="${fmt(3 * dimScale)}" />`,
+        );
+      }
+      if (textLayout.showCountry) {
+        textElements.push(
+          `  <text x="${fmt(centerX)}" y="${fmt(countryY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}" font-family="${escapeXml(titleFontFamily)}" font-size="${fmt(countryFontSize)}" font-weight="300">${escapeXml(displayCountry.toUpperCase())}</text>`,
+        );
+      }
+      if (textLayout.showCoords) {
+        textElements.push(
+          `  <text x="${fmt(centerX)}" y="${fmt(coordinatesY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}" fill-opacity="0.75" font-family="${escapeXml(bodyFontFamily)}" font-size="${fmt(coordinateFontSize)}" font-weight="400">${escapeXml(formatCoordinates(center.lat, center.lon))}</text>`,
+        );
+      }
     }
 
     if (textElements.length > 0) {
       overlayGroups.push(
         `<g id="overlay-layer-text">\n${textElements.join("\n")}\n</g>`,
       );
+    }
+
+    if (!showPosterText && elevationProfile?.enabled && elevationProfileData) {
+      const elevationGroup = buildElevationProfileSvgGroup(
+        exportWidth,
+        exportHeight,
+        elevationProfile,
+        elevationProfileData,
+        theme,
+        fontFamily ?? "",
+        elevationPrimaryRoute ?? visibleRoutes[0] ?? routes[0] ?? null,
+        trimRect,
+      );
+      if (elevationGroup) {
+        overlayGroups.push(elevationGroup);
+      }
     }
 
     const hasBleedArea =

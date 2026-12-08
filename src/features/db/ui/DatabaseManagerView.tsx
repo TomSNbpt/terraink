@@ -663,10 +663,16 @@ export default function DatabaseManagerView({
       const anchor = document.createElement("a");
       anchor.href = url;
       anchor.download = gpx.filename;
+      anchor.rel = "noopener";
+      anchor.style.display = "none";
       document.body.appendChild(anchor);
       anchor.click();
-      document.body.removeChild(anchor);
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => {
+        anchor.remove();
+      }, 1_000);
+      window.setTimeout(() => {
+        URL.revokeObjectURL(url);
+      }, 10_000);
     } catch (err) {
       setBannerError(
         err instanceof Error ? err.message : "Could not download GPX file.",

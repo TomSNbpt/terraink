@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MapInstanceRef } from "@/features/map/domain/types";
 import type { Route } from "@/features/routes/domain/types";
 import { drawRoutesWithProjector } from "@/features/routes/infrastructure/rendering";
+import { subscribeMapOverlaySync } from "@/features/routes/infrastructure/maplibre3dRoutes";
 
 interface RouteOverlayProps {
   routes: Route[];
@@ -31,20 +32,7 @@ export default function RouteOverlay({
     if (!map) return;
 
     const sync = () => setRenderTick((value) => value + 1);
-
-    map.on("move", sync);
-    map.on("moveend", sync);
-    map.on("rotate", sync);
-    map.on("resize", sync);
-    map.on("load", sync);
-
-    return () => {
-      map.off("move", sync);
-      map.off("moveend", sync);
-      map.off("rotate", sync);
-      map.off("resize", sync);
-      map.off("load", sync);
-    };
+    return subscribeMapOverlaySync(map, sync);
   }, [mapRef]);
 
   useEffect(() => {

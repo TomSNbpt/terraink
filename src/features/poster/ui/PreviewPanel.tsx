@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -11,26 +12,34 @@ import { AD_SLOT_SIDEBAR, ADS_SIDEBAR_ENABLED } from "@/core/config";
 import { useMapSync } from "@/features/map/application/useMapSync";
 import { usePosterViewZoom } from "../application/usePosterViewZoom";
 import MapPreview from "@/features/map/ui/MapPreview";
+import GoogleMap3DView, {
+  type Google3DCameraState,
+} from "@/features/map/ui/GoogleMap3DView";
 import MarkerOverlay from "@/features/markers/ui/MarkerOverlay";
 import RouteOverlay from "@/features/routes/ui/RouteOverlay";
 import RouteEndpointsOverlay from "@/features/routes/ui/RouteEndpointsOverlay";
+import { withMaplibre3dRoutes } from "@/features/routes/infrastructure/maplibre3dRoutes";
 import GradientFades from "./GradientFades";
 import PosterTextOverlay from "./PosterTextOverlay";
+import ElevationProfileOverlay from "./ElevationProfileOverlay";
 import GuidesOverlay from "@/features/layout/ui/GuidesOverlay";
 import BleedOverlay from "@/features/layout/ui/BleedOverlay";
 import MapPrimaryControls, {
   type GuideDisplayMode,
 } from "./MapPrimaryControls";
+import MapOrientationPad, {
+  type OrientationPadPlacement,
+} from "./MapOrientationPad";
 import {
   PlusIcon,
   MinusIcon,
   RotateIcon,
-  RotateLeftIcon,
   RotateRightIcon,
 } from "@/shared/ui/Icons";
 import {
   MAP_BUTTON_ZOOM_DURATION_MS,
   MAP_BUTTON_ZOOM_STEP,
+  MAP_MAX_PITCH,
 } from "@/features/map/infrastructure";
 import {
   DEFAULT_POSTER_WIDTH_CM,
@@ -68,6 +77,8 @@ const DEFAULT_LOCATION_LABEL =
 
 const DESKTOP_LEFT_PANEL_OCCUPIED_PX = 374; // 18px gap + 356px panel width
 const DESKTOP_SHIFT_RIGHT_EDGE_GAP_PX = 16;
+const ORIENTATION_PAD_REQUIRED_SIDE_PX = 220;
+const ORIENTATION_STEP_DURATION_MS = 160;
 
 interface PreviewPanelProps {
   desktopPanelOpen?: boolean;
@@ -108,16 +119,97 @@ export default function PreviewPanel({
   const frameRef = useRef<HTMLDivElement | null>(null);
   const ghostCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const recenterSeqRef = useRef(0);
+  const pendingCameraRef = useRef<{ bearing: number; pitch: number } | null>(
+    null,
+  );
   const [isEditing, setIsEditing] = useState(false);
   const [mapBearing, setMapBearing] = useState(state.targetBearing);
+  const [mapPitch, setMapPitch] = useState(state.targetPitch);
   const [isRotationEnabled, setIsRotationEnabled] = useState(false);
   const [isControlPressed, setIsControlPressed] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [desktopPanelShiftX, setDesktopPanelShiftX] = useState(0);
+  const [orientationPadPlacement, setOrientationPadPlacement] =
+    useState<OrientationPadPlacement>("right");
+  const [google3dSyncSeq, setGoogle3dSyncSeq] = useState(0);
+
+  const isGoogleSatelliteActive =
+    Boolean(form.includeSatelliteLand) &&
+    form.satelliteImagerySource === "google";
+  const isGooglePhotorealistic3DActive =
+    isGoogleSatelliteActive &&
+    Boolean(form.includeTerrain3d) &&
+    form.googleTerrain3dMode === "photorealistic";
+
+  const useNativeMaplibre3dRoutes =
+    Boolean(form.includeTerrain3d) &&
+    Boolean(form.showRoutes) &&
+    displayRoutes.some((route) => route.visible && route.segments.length > 0);
+  const hasOverlapSeparatedRoutes =
+    useNativeMaplibre3dRoutes &&
+    displayRoutes.some((route) => route.visible && Boolean(route.separateOverlaps));
+  const overlapRouteZoom = hasOverlapSeparatedRoutes
+    ? Math.round(mapZoom * 2) / 2
+    : 12;
+  const effectiveMapStyle = useMemo(
+    () =>
+      withMaplibre3dRoutes(displayMapStyle, displayRoutes, {
+        enabled: useNativeMaplibre3dRoutes,
+        overzoomScale,
+        zoom: overlapRouteZoom,
+      }),
+    [
+      displayMapStyle,
+      displayRoutes,
+      useNativeMaplibre3dRoutes,
+      overzoomScale,
+      overlapRouteZoom,
+    ],
+  );
+
+  const handleGoogle3DCameraMove = useCallback(
+    (camera: Google3DCameraState) => {
+      pendingCameraRef.current = {
+        bearing: camera.bearing,
+        pitch: camera.pitch,
+      };
+      setMapBearing(camera.bearing);
+      setMapPitch(camera.pitch);
+      const map = mapRef.current;
+      if (map) {
+        map.jumpTo({
+          center: [camera.lon, camera.lat],
+          zoom: camera.zoom,
+          bearing: camera.bearing,
+          pitch: camera.pitch,
+        });
+      }
+      handleMove([camera.lon, camera.lat]);
+    },
+    [handleMove, mapRef],
+  );
+
+  const handleGoogle3DCameraMoveEnd = useCallback(
+    (camera: Google3DCameraState) => {
+      pendingCameraRef.current = null;
+      handleMoveEnd([camera.lon, camera.lat], camera.zoom);
+    },
+    [handleMoveEnd],
+  );
+
+  const handleSwitchGoogle3DToDraped = useCallback(() => {
+    dispatch({
+      type: "SET_FIELD",
+      name: "googleTerrain3dMode",
+      value: "draped",
+    });
+  }, [dispatch]);
 
   useEffect(() => {
+    pendingCameraRef.current = null;
     setMapBearing(state.targetBearing);
-  }, [state.presetLoadSeq, state.targetBearing]);
+    setMapPitch(state.targetPitch);
+  }, [state.presetLoadSeq, state.targetBearing, state.targetPitch]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -159,13 +251,25 @@ export default function PreviewPanel({
     const map = mapRef.current;
     if (!map) return;
 
-    const syncBearing = () => {
+    const syncOrientation = () => {
+      if (pendingCameraRef.current) return;
       setMapBearing(map.getBearing());
+      setMapPitch(map.getPitch());
     };
 
-    map.on("rotate", syncBearing);
+    const handleCameraSettled = () => {
+      pendingCameraRef.current = null;
+      setMapBearing(map.getBearing());
+      setMapPitch(map.getPitch());
+    };
+
+    map.on("rotate", syncOrientation);
+    map.on("pitch", syncOrientation);
+    map.on("moveend", handleCameraSettled);
     return () => {
-      map.off("rotate", syncBearing);
+      map.off("rotate", syncOrientation);
+      map.off("pitch", syncOrientation);
+      map.off("moveend", handleCameraSettled);
     };
   }, [mapRef]);
 
@@ -278,32 +382,52 @@ export default function PreviewPanel({
 
   useEffect(() => {
     const computeShift = () => {
-      if (!desktopPanelOpen || isMobileViewport) {
-        setDesktopPanelShiftX(0);
-        return;
-      }
       const viewportEl = viewportRef.current;
       const frameEl = frameRef.current;
-      if (!viewportEl || !frameEl) {
+      const viewportWidth = viewportEl?.clientWidth ?? 0;
+      const frameWidth = frameEl?.offsetWidth ?? 0;
+
+      if (!viewportEl || !frameEl || viewportWidth <= 0 || frameWidth <= 0) {
         setDesktopPanelShiftX(0);
+        setOrientationPadPlacement("overlay");
         return;
       }
-      const viewportWidth = viewportEl.clientWidth;
-      const frameWidth = frameEl.offsetWidth;
-      if (viewportWidth <= 0 || frameWidth <= 0) {
-        setDesktopPanelShiftX(0);
-        return;
-      }
+
       const effectiveHalfWidth =
         (frameWidth / 2) *
         (isBleedPreviewActive ? 1 + 2 * bleedMetrics.bleedRatioX : 1);
-      const naturalMargin = viewportWidth / 2 - effectiveHalfWidth;
-      const maxRightShift = Math.max(
-        0,
-        naturalMargin - DESKTOP_SHIFT_RIGHT_EDGE_GAP_PX,
-      );
-      const idealCenterShift = DESKTOP_LEFT_PANEL_OCCUPIED_PX / 2;
-      setDesktopPanelShiftX(Math.round(Math.min(idealCenterShift, maxRightShift)));
+
+      let shiftX = 0;
+      if (desktopPanelOpen && !isMobileViewport) {
+        const naturalMargin = viewportWidth / 2 - effectiveHalfWidth;
+        const maxRightShift = Math.max(
+          0,
+          naturalMargin - DESKTOP_SHIFT_RIGHT_EDGE_GAP_PX,
+        );
+        const idealCenterShift = DESKTOP_LEFT_PANEL_OCCUPIED_PX / 2;
+        shiftX = Math.round(Math.min(idealCenterShift, maxRightShift));
+      }
+      setDesktopPanelShiftX(shiftX);
+
+      if (isMobileViewport) {
+        setOrientationPadPlacement("overlay");
+        return;
+      }
+
+      const posterCenterX = viewportWidth / 2 + shiftX;
+      const rightReserved = ADS_SIDEBAR_ENABLED ? 360 : 0;
+      const rightSpace =
+        viewportWidth - rightReserved - (posterCenterX + effectiveHalfWidth);
+      const leftOccupied = desktopPanelOpen ? DESKTOP_LEFT_PANEL_OCCUPIED_PX : 0;
+      const leftSpace = posterCenterX - effectiveHalfWidth - leftOccupied;
+
+      if (rightSpace >= ORIENTATION_PAD_REQUIRED_SIDE_PX) {
+        setOrientationPadPlacement("right");
+      } else if (leftSpace >= ORIENTATION_PAD_REQUIRED_SIDE_PX) {
+        setOrientationPadPlacement("left");
+      } else {
+        setOrientationPadPlacement("overlay");
+      }
     };
 
     computeShift();
@@ -328,9 +452,11 @@ export default function PreviewPanel({
   const handleStartEditing = useCallback(() => {
     resetViewZoom(false);
     setIsEditing(true);
+    pendingCameraRef.current = null;
     const map = mapRef.current;
     if (map) {
       setMapBearing(map.getBearing());
+      setMapPitch(map.getPitch());
     }
   }, [mapRef, resetViewZoom]);
 
@@ -343,41 +469,40 @@ export default function PreviewPanel({
     setIsRotationEnabled(false);
   }, []);
 
+  const handleResetOrientation = useCallback(() => {
+    const map = mapRef.current;
+    pendingCameraRef.current = { bearing: 0, pitch: 0 };
+    setMapBearing(0);
+    setMapPitch(0);
+    setGoogle3dSyncSeq((seq) => seq + 1);
+    if (map) {
+      map.easeTo({
+        bearing: 0,
+        pitch: 0,
+        duration: MAP_BUTTON_ZOOM_DURATION_MS,
+      });
+    }
+  }, [mapRef]);
+
   const handleToggleRotation = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
       if (isRotationEnabled && (event.ctrlKey || isControlPressed)) {
-        const map = mapRef.current;
-        if (map) {
-          map.easeTo({
-            bearing: 0,
-            pitch: 0,
-            duration: MAP_BUTTON_ZOOM_DURATION_MS,
-          });
-        }
-        setMapBearing(0);
+        handleResetOrientation();
         return;
       }
       setIsRotationEnabled((prev) => !prev);
     },
-    [isControlPressed, isRotationEnabled, mapRef],
+    [handleResetOrientation, isControlPressed, isRotationEnabled],
   );
 
   const handleRotationContextMenu = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
       if (isRotationEnabled && (event.ctrlKey || isControlPressed)) {
         event.preventDefault();
-        const map = mapRef.current;
-        if (map) {
-          map.easeTo({
-            bearing: 0,
-            pitch: 0,
-            duration: MAP_BUTTON_ZOOM_DURATION_MS,
-          });
-        }
-        setMapBearing(0);
+        handleResetOrientation();
       }
     },
-    [isControlPressed, isRotationEnabled, mapRef],
+    [handleResetOrientation, isControlPressed, isRotationEnabled],
   );
 
   const handleZoomIn = useCallback(() => {
@@ -387,6 +512,7 @@ export default function PreviewPanel({
     const nextZoom = Math.min(map.getZoom() + MAP_BUTTON_ZOOM_STEP, mapMaxZoom);
     if (Math.abs(nextZoom - map.getZoom()) < 0.0001) return;
 
+    setGoogle3dSyncSeq((seq) => seq + 1);
     map.zoomTo(nextZoom, { duration: MAP_BUTTON_ZOOM_DURATION_MS });
   }, [mapRef, mapMaxZoom]);
 
@@ -397,6 +523,7 @@ export default function PreviewPanel({
     const nextZoom = Math.max(map.getZoom() - MAP_BUTTON_ZOOM_STEP, mapMinZoom);
     if (Math.abs(nextZoom - map.getZoom()) < 0.0001) return;
 
+    setGoogle3dSyncSeq((seq) => seq + 1);
     map.zoomTo(nextZoom, { duration: MAP_BUTTON_ZOOM_DURATION_MS });
   }, [mapRef, mapMinZoom]);
 
@@ -406,31 +533,53 @@ export default function PreviewPanel({
       if (!map) return;
       const nextZoom = Number(event.target.value);
       if (!Number.isFinite(nextZoom)) return;
+      setGoogle3dSyncSeq((seq) => seq + 1);
       map.zoomTo(nextZoom, { duration: MAP_BUTTON_ZOOM_DURATION_MS });
     },
     [mapRef],
   );
 
-  const handleRotationSliderChange = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleRotateBy = useCallback(
+    (clockwiseDeltaDeg: number) => {
       const map = mapRef.current;
       if (!map) return;
-      const nextBearing = Number(event.target.value);
-      if (!Number.isFinite(nextBearing)) return;
-      setMapBearing(nextBearing);
-      map.rotateTo(nextBearing, { duration: MAP_BUTTON_ZOOM_DURATION_MS });
+      const baseBearing = pendingCameraRef.current?.bearing ?? map.getBearing();
+      const basePitch = pendingCameraRef.current?.pitch ?? map.getPitch();
+      // In MapLibre, decreasing camera bearing rotates the map clockwise on screen.
+      const rawTarget = baseBearing - clockwiseDeltaDeg;
+      const normalized = ((((rawTarget + 180) % 360) + 360) % 360) - 180;
+      const cleanBearing = Math.abs(normalized) < 0.001 ? 0 : normalized;
+      pendingCameraRef.current = { bearing: cleanBearing, pitch: basePitch };
+      setMapBearing(cleanBearing);
+      setGoogle3dSyncSeq((seq) => seq + 1);
+      map.easeTo({
+        bearing: rawTarget,
+        pitch: basePitch,
+        duration: ORIENTATION_STEP_DURATION_MS,
+      });
     },
     [mapRef],
   );
 
-  const handleRotateBy = useCallback(
-    (deltaDeg: number) => {
+  const handleTiltBy = useCallback(
+    (pitchDeltaDeg: number) => {
       const map = mapRef.current;
       if (!map) return;
-      const current = map.getBearing();
-      const nextBearing = Math.max(-180, Math.min(180, current + deltaDeg));
-      setMapBearing(nextBearing);
-      map.rotateTo(nextBearing, { duration: MAP_BUTTON_ZOOM_DURATION_MS });
+      const baseBearing = pendingCameraRef.current?.bearing ?? map.getBearing();
+      const basePitch = pendingCameraRef.current?.pitch ?? map.getPitch();
+      const targetPitch = Math.max(
+        0,
+        Math.min(MAP_MAX_PITCH, Math.round((basePitch + pitchDeltaDeg) * 100) / 100),
+      );
+      if (Math.abs(targetPitch - basePitch) < 0.001) return;
+      pendingCameraRef.current = { bearing: baseBearing, pitch: targetPitch };
+      setMapPitch(targetPitch);
+      setGoogle3dSyncSeq((seq) => seq + 1);
+      map.easeTo({
+        bearing: baseBearing,
+        pitch: targetPitch,
+        duration: ORIENTATION_STEP_DURATION_MS,
+      });
     },
     [mapRef],
   );
@@ -438,12 +587,15 @@ export default function PreviewPanel({
   const handleRotate90Clockwise = useCallback(() => {
     const map = mapRef.current;
     if (!map) return;
-    const current = map.getBearing();
+    const current = pendingCameraRef.current?.bearing ?? map.getBearing();
+    const basePitch = pendingCameraRef.current?.pitch ?? map.getPitch();
     // In MapLibre, decreasing camera bearing by 90° rotates the map 90° clockwise on screen.
     const rawTarget = current - 90;
     const normalized = ((((rawTarget + 180) % 360) + 360) % 360) - 180;
     const nextBearing = Math.abs(normalized) < 0.001 ? 0 : normalized;
+    pendingCameraRef.current = { bearing: nextBearing, pitch: basePitch };
     setMapBearing(nextBearing);
+    setGoogle3dSyncSeq((seq) => seq + 1);
     map.rotateTo(rawTarget, { duration: MAP_BUTTON_ZOOM_DURATION_MS });
   }, [mapRef]);
 
@@ -452,12 +604,15 @@ export default function PreviewPanel({
     if (!map) return;
 
     const seq = ++recenterSeqRef.current;
+    pendingCameraRef.current = null;
     map.stop();
     map.jumpTo({
       bearing: 0,
       pitch: 0,
     });
     setMapBearing(0);
+    setMapPitch(0);
+    setGoogle3dSyncSeq((s) => s + 1);
 
     const activePresetForm = state.activePresetId
       ? state.presets.find((p) => p.id === state.activePresetId)?.snapshot.form
@@ -744,6 +899,9 @@ export default function PreviewPanel({
             {
               "--poster-aspect": `${aspect}`,
               "--poster-bg": displayTheme.ui.bg,
+              "--bleed-side-pct": isBleedPreviewActive
+                ? `${bleedMetrics.bleedPercentX}%`
+                : "0%",
               "--bleed-bottom-pct": isBleedPreviewActive
                 ? `${bleedMetrics.bleedPercentY}%`
                 : "0%",
@@ -788,14 +946,18 @@ export default function PreviewPanel({
               }
             >
               <MapPreview
-                style={displayMapStyle}
+                style={effectiveMapStyle}
                 center={mapCenter}
                 zoom={mapZoom}
                 bearing={state.targetBearing}
                 pitch={state.targetPitch}
                 presetLoadSeq={state.presetLoadSeq}
                 mapRef={mapRef}
-                interactive={isEditing && !isMarkerEditorActive}
+                interactive={
+                  isEditing &&
+                  !isMarkerEditorActive &&
+                  !isGooglePhotorealistic3DActive
+                }
                 allowRotation={isEditing && isRotationEnabled}
                 minZoom={mapMinZoom}
                 maxZoom={mapMaxZoom}
@@ -803,6 +965,23 @@ export default function PreviewPanel({
                 onMove={handleMove}
                 onMoveEnd={handleMoveEnd}
               />
+              {isGooglePhotorealistic3DActive ? (
+                <GoogleMap3DView
+                  center={{ lat: mapCenter[1], lon: mapCenter[0] }}
+                  zoom={mapZoom}
+                  bearing={mapBearing}
+                  pitch={mapPitch}
+                  interactive={isEditing && !isMarkerEditorActive}
+                  cameraSyncSeq={google3dSyncSeq + state.presetLoadSeq}
+                  routes={displayRoutes}
+                  showRoutes={form.showRoutes}
+                  markers={displayMarkers}
+                  showMarkers={hasVisibleMarkers}
+                  onCameraMove={handleGoogle3DCameraMove}
+                  onCameraMoveEnd={handleGoogle3DCameraMoveEnd}
+                  onSwitchToDraped={handleSwitchGoogle3DToDraped}
+                />
+              ) : null}
               {form.showMarkers ? (
                 <GradientFades
                   color={displayTheme.ui.bg}
@@ -812,33 +991,45 @@ export default function PreviewPanel({
                   }
                 />
               ) : null}
-              <RouteOverlay
-                routes={displayRoutes}
-                mapRef={mapRef}
-                visible={form.showRoutes}
-                overzoomScale={overzoomScale}
-                viewZoom={viewZoom}
-              />
-              <RouteEndpointsOverlay
-                routes={displayRoutes}
-                customIcons={state.customMarkerIcons}
-                mapRef={mapRef}
-                visible={form.showRoutes}
-                overzoomScale={overzoomScale}
-              />
-              {hasVisibleMarkers ? (
-                <MarkerOverlay
-                  markers={displayMarkers}
-                  customIcons={state.customMarkerIcons}
-                  mapRef={mapRef}
-                  isMarkerEditMode={isMarkerEditorActive}
-                  activeMarkerId={activeMarkerId}
-                  onActiveMarkerChange={handleMarkerActiveChange}
-                  onMarkerDoubleClick={!isEditing ? handleMarkerDoubleClick : undefined}
-                  onMarkerPositionChange={handleMarkerPositionChange}
-                  onMarkerSizeChange={handleMarkerSizeChange}
-                  overzoomScale={overzoomScale}
-                />
+              {!isGooglePhotorealistic3DActive ? (
+                <>
+                  <RouteOverlay
+                    routes={displayRoutes}
+                    mapRef={mapRef}
+                    visible={form.showRoutes && !useNativeMaplibre3dRoutes}
+                    overzoomScale={overzoomScale}
+                    viewZoom={viewZoom}
+                  />
+                  <RouteEndpointsOverlay
+                    routes={displayRoutes}
+                    customIcons={state.customMarkerIcons}
+                    mapRef={mapRef}
+                    visible={form.showRoutes}
+                    overzoomScale={overzoomScale}
+                  />
+                  {hasVisibleMarkers ? (
+                    <MarkerOverlay
+                      markers={displayMarkers}
+                      customIcons={state.customMarkerIcons}
+                      mapRef={mapRef}
+                      isMarkerEditMode={isMarkerEditorActive}
+                      activeMarkerId={activeMarkerId}
+                      onActiveMarkerChange={handleMarkerActiveChange}
+                      onMarkerDoubleClick={!isEditing ? handleMarkerDoubleClick : undefined}
+                      onMarkerPositionChange={handleMarkerPositionChange}
+                      onMarkerSizeChange={handleMarkerSizeChange}
+                      overzoomScale={overzoomScale}
+                    />
+                  ) : null}
+                </>
+              ) : null}
+              {isGoogleSatelliteActive && !isGooglePhotorealistic3DActive ? (
+                <div
+                  className="google-satellite-attribution"
+                  aria-label="Imagery attribution: Google"
+                >
+                  Imagery &copy; Google
+                </div>
               ) : null}
             </div>
             {isBleedPreviewActive ? (
@@ -853,8 +1044,19 @@ export default function PreviewPanel({
               textColor={displayTheme.ui.text}
               landColor={displayTheme.map.land}
               showPosterText={form.showPosterText}
+              showPosterCity={form.showPosterCity}
+              showPosterCountry={form.showPosterCountry}
+              showPosterCoords={form.showPosterCoords}
               includeCredits={form.includeCredits}
               showOverlay={form.showMarkers}
+            />
+            <ElevationProfileOverlay
+              config={form.elevationProfile}
+              showPosterText={form.showPosterText}
+              routes={displayRoutes}
+              theme={displayTheme}
+              fontFamily={form.fontFamily}
+              aspect={aspect}
             />
             <GuidesOverlay
               guides={state.guides}
@@ -865,6 +1067,17 @@ export default function PreviewPanel({
               unit={form.customSizeUnit ?? "in"}
             />
           </div>
+
+          {isEditing && isRotationEnabled ? (
+            <MapOrientationPad
+              bearing={mapBearing}
+              pitch={mapPitch}
+              placement={orientationPadPlacement}
+              onRotate={handleRotateBy}
+              onTilt={handleTiltBy}
+              onReset={handleResetOrientation}
+            />
+          ) : null}
 
           <div className="map-controls" aria-label="Map controls">
             {!isEditing ? (
@@ -1003,36 +1216,6 @@ export default function PreviewPanel({
                       title="Zoom in"
                     >
                       <PlusIcon />
-                    </button>
-                  </div>
-                ) : null}
-                {!isMobileViewport && isRotationEnabled ? (
-                  <div className="map-control-group map-control-slider-row">
-                    <button
-                      type="button"
-                      className="map-control-btn"
-                      onClick={() => handleRotateBy(-15)}
-                      title="Rotate left 15 degrees"
-                    >
-                      <RotateLeftIcon />
-                    </button>
-                    <input
-                      className="map-control-slider"
-                      type="range"
-                      min={-180}
-                      max={180}
-                      step={15}
-                      value={Math.round(mapBearing / 15) * 15}
-                      onChange={handleRotationSliderChange}
-                      aria-label="Rotation angle"
-                    />
-                    <button
-                      type="button"
-                      className="map-control-btn"
-                      onClick={() => handleRotateBy(15)}
-                      title="Rotate right 15 degrees"
-                    >
-                      <RotateRightIcon />
                     </button>
                   </div>
                 ) : null}

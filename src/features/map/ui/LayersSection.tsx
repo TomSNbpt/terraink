@@ -12,6 +12,7 @@ import {
   type HillshadeMethod,
 } from "@/features/map/infrastructure/terrainDem";
 import {
+  GOOGLE_TERRAIN_3D_MODE_OPTIONS,
   MIN_SATELLITE_COLOR_BANDS,
   SATELLITE_COLOR_MODE_OPTIONS,
   SATELLITE_IMAGERY_SOURCE_OPTIONS,
@@ -20,6 +21,7 @@ import {
   normalizeSatelliteOpacity,
   normalizeSatelliteSaturation,
   normalizeSatelliteSimplification,
+  type GoogleTerrain3dMode,
   type SatelliteColorMode,
   type SatelliteImagerySource,
 } from "@/features/map/infrastructure/satelliteImagery";
@@ -70,6 +72,7 @@ interface LayerForm {
   includeRoadMinorLow: boolean;
   includeRoadOutline: boolean;
   includeTerrain3d: boolean;
+  googleTerrain3dMode: GoogleTerrain3dMode;
   includeHillshade: boolean;
   terrainExaggeration: string;
   hillshadeExaggeration: string;
@@ -146,6 +149,37 @@ export default function LayersSection({
       cancelEyedropper("layers:contourColor");
     };
   }, [cancelEyedropper]);
+
+  const [satelliteCapabilities, setSatelliteCapabilities] = useState<{
+    google: boolean;
+    mapbox: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/satellite/capabilities")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { google?: boolean; mapbox?: boolean } | null) => {
+        if (!cancelled && data) {
+          setSatelliteCapabilities({
+            google: Boolean(data.google),
+            mapbox: Boolean(data.mapbox),
+          });
+        }
+      })
+      .catch(() => {
+        // Non-blocking capability check.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const isGooglePhotorealistic3d =
+    Boolean(form.includeSatelliteLand) &&
+    form.satelliteImagerySource === "google" &&
+    Boolean(form.includeTerrain3d) &&
+    form.googleTerrain3dMode === "photorealistic";
 
   const [localTerrainExaggeration, setLocalTerrainExaggeration] = useState(
     form.terrainExaggeration,
@@ -712,6 +746,15 @@ export default function LayersSection({
               </select>
             </label>
 
+            {form.satelliteImagerySource === "mapbox" &&
+            satelliteCapabilities &&
+            !satelliteCapabilities.mapbox ? (
+              <p className="terrain-inline-note">
+                Add <code>MAPBOX_ACCESS_TOKEN</code> in Settings &gt; Secrets to
+                enable Mapbox Satellite tiles.
+              </p>
+            ) : null}
+
             {form.satelliteImagerySource === "highres" ? (
               <label className="toggle-field">
                 <span>Seamless color match</span>
@@ -836,7 +879,35 @@ export default function LayersSection({
           </span>
         </label>
 
-        {form.includeTerrain3d && !form.includeHillshade ? (
+        {form.includeTerrain3d &&
+        form.includeSatelliteLand &&
+        form.satelliteImagerySource === "google" ? (
+          <div className="terrain-controls-card">
+            <label className="terrain-select-field">
+              <span>Google 3D view</span>
+              <select
+                className="terrain-select"
+                name="googleTerrain3dMode"
+                value={form.googleTerrain3dMode}
+                onChange={onChange}
+              >
+                {GOOGLE_TERRAIN_3D_MODE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="terrain-inline-note">
+              {isGooglePhotorealistic3d
+                ? "Live Google 3D buildings & terrain. Switch to Draped 3D for vector layers and exact WYSIWYG poster export."
+                : "Google Satellite draped on Terraink 3D relief with full vector styling and high-res poster export."}
+            </p>
+            {!isGooglePhotorealistic3d && !form.includeHillshade
+              ? exaggerationSlider
+              : null}
+          </div>
+        ) : form.includeTerrain3d && !form.includeHillshade ? (
           <div className="terrain-controls-card">{exaggerationSlider}</div>
         ) : null}
 

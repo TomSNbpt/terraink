@@ -7231,6 +7231,127 @@ label.overlay-gradient-stop-field.is-selected input[type="number"] {
   font-family: "Spline Sans Mono", monospace;
 }
 
+/* ── Elevation Profile Editor ── */
+
+.elevation-profile-card {
+  gap: 11px;
+}
+
+.elevation-profile-unit-tabs {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.elevation-profile-sliders {
+  display: grid;
+  gap: 10px;
+}
+
+.elevation-profile-range-field {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.elevation-profile-range-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #b7d3e6;
+}
+
+.elevation-profile-range-value {
+  font-family: "Spline Sans Mono", monospace;
+  font-size: 0.7rem;
+  color: #88b5d2;
+}
+
+.elevation-profile-range-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.66rem;
+  color: #6d92ac;
+  margin-top: -2px;
+}
+
+.elevation-profile-details {
+  display: grid;
+  gap: 7px;
+  padding-top: 2px;
+  border-top: 1px solid rgba(151, 183, 207, 0.16);
+}
+
+.elevation-profile-details-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+button.elevation-profile-mode-btn {
+  height: 24px;
+  padding: 0 8px;
+  margin: 0;
+  border: 1px solid rgba(151, 183, 207, 0.28);
+  border-radius: 6px;
+  background: rgba(15, 31, 44, 0.85);
+  color: #9ec2da;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.elevation-profile-mode-btn:hover {
+  border-color: rgba(145, 206, 238, 0.75);
+  background: rgba(28, 60, 86, 0.92);
+  color: #ffffff;
+  transform: none;
+  filter: none;
+}
+
+label.elevation-profile-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: #cfe4f3;
+  cursor: pointer;
+}
+
+label.elevation-profile-check input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: #65c0ef;
+  cursor: pointer;
+}
+
+.elevation-profile-gain-block {
+  display: grid;
+  gap: 5px;
+  padding-top: 2px;
+  border-top: 1px solid rgba(151, 183, 207, 0.16);
+}
+
+input.elevation-profile-gain-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  margin: 0;
+  padding: 0 9px;
+  border: 1px solid rgba(151, 183, 207, 0.28);
+  border-radius: 7px;
+  background: rgba(13, 27, 39, 0.94);
+  color: #e4f3fc;
+  font-family: "Spline Sans Mono", monospace;
+  font-size: 0.75rem;
+}
+
+
 
 
 

@@ -25,6 +25,12 @@ import {
   resolveBleedInches,
 } from "@/features/layout/domain/bleed";
 import { trackEvent, setUserProperty } from "@/core/services";
+import {
+  computeElevationProfileData,
+  selectPrimaryElevationRoute,
+  type ElevationProfileData,
+} from "@/features/poster/domain/elevationProfile";
+import { resolveSegmentsWithElevation } from "@/features/routes/infrastructure/demElevation";
 
 const EXPORT_COUNT_STORAGE_KEY = "terraink.poster.count";
 
@@ -138,9 +144,39 @@ export function useExport() {
       dispatch({ type: "SET_EXPORT_STATUS", exporting: true });
 
       try {
-        // Ensure font is loaded before compositing text
-        if (form.showPosterText && form.fontFamily.trim()) {
+        // Ensure font is loaded before compositing text or elevation labels
+        if (
+          (form.showPosterText || form.elevationProfile.enabled) &&
+          form.fontFamily.trim()
+        ) {
           await ensureFont(form.fontFamily.trim());
+        }
+
+        // Resolve GPX/DEM elevation data before exporting when profile is active
+        const elevationPrimaryRoute =
+          !form.showPosterText && form.elevationProfile.enabled
+            ? selectPrimaryElevationRoute(state.routes)
+            : null;
+        let elevationProfileData: ElevationProfileData | null = null;
+        if (elevationPrimaryRoute) {
+          try {
+            const resolvedEle = await Promise.race([
+              resolveSegmentsWithElevation(elevationPrimaryRoute.segments),
+              new Promise<null>((resolve) =>
+                window.setTimeout(() => resolve(null), 12_000),
+              ),
+            ]);
+            if (resolvedEle) {
+              elevationProfileData = computeElevationProfileData(
+                resolvedEle.segments,
+                form.elevationProfile.unit,
+                resolvedEle.source,
+                form.elevationProfile.gainOverride,
+              );
+            }
+          } catch {
+            // Proceed with export even if DEM elevation lookup fails transiently.
+          }
         }
 
         const widthCm = Number(form.width) || DEFAULT_POSTER_WIDTH_CM;
@@ -210,8 +246,14 @@ export function useExport() {
             displayCountry: form.displayCountry || "",
             fontFamily: form.fontFamily.trim(),
             showPosterText: form.showPosterText,
+            showPosterCity: form.showPosterCity,
+            showPosterCountry: form.showPosterCountry,
+            showPosterCoords: form.showPosterCoords,
             showOverlay: form.showMarkers,
             overlayGradients: form.overlayGradients,
+            elevationProfile: form.elevationProfile,
+            elevationProfileData,
+            elevationPrimaryRoute,
             includeCredits: form.includeCredits,
             markers: hasVisibleMarkers ? state.markers : [],
             markerIcons: hasVisibleOverlays
@@ -234,17 +276,24 @@ export function useExport() {
         }
 
         // 1. Capture map at full export resolution
+        const exportMarkers = hasVisibleMarkers ? state.markers : [];
         const {
           canvas: mapCanvas,
           markerProjection,
           markerScaleX,
           markerScaleY,
           markerSizeScale,
+          projectPoint,
+          routesRenderedInMap,
         } = await captureMapAsCanvas(
           map,
           size.width,
           size.height,
           bleedOptions,
+          {
+            routes: visibleRoutes,
+            markers: exportMarkers,
+          },
         );
 
         // 2. Composite fades + text
@@ -257,10 +306,16 @@ export function useExport() {
           displayCountry: form.displayCountry || "",
           fontFamily: form.fontFamily.trim(),
           showPosterText: form.showPosterText,
+          showPosterCity: form.showPosterCity,
+          showPosterCountry: form.showPosterCountry,
+          showPosterCoords: form.showPosterCoords,
           showOverlay: form.showMarkers,
           overlayGradients: form.overlayGradients,
+          elevationProfile: form.elevationProfile,
+          elevationProfileData,
+          elevationPrimaryRoute,
           includeCredits: form.includeCredits,
-          markers: hasVisibleMarkers ? state.markers : [],
+          markers: exportMarkers,
           markerIcons: hasVisibleOverlays
             ? getAllMarkerIcons(state.customMarkerIcons)
             : [],
@@ -268,7 +323,9 @@ export function useExport() {
           markerScaleX: hasVisibleOverlays ? markerScaleX : undefined,
           markerScaleY: hasVisibleOverlays ? markerScaleY : undefined,
           markerSizeScale: hasVisibleOverlays ? markerSizeScale : undefined,
+          projectPoint: hasVisibleOverlays ? projectPoint : undefined,
           routes: visibleRoutes,
+          routesRenderedInMap,
           trimRect,
         });
 
@@ -309,6 +366,7 @@ export function useExport() {
       visibleRoutes,
       registerSuccessfulExport,
       state.markers,
+      state.routes,
       state.customMarkerIcons,
       state.userDefaults,
       state.showBleedPreview,
@@ -335,8 +393,16 @@ export function useExport() {
     [exportPoster],
   );
 
+  const clearExportError = useCallback(() => {
+    if (state.error) {
+      dispatch({ type: "SET_ERROR", error: "" });
+    }
+  }, [dispatch, state.error]);
+
   return {
     isExporting: state.isExporting,
+    exportError: state.error,
+    clearExportError,
     exportPoster,
     handleDownloadPng,
     handleDownloadPdf,

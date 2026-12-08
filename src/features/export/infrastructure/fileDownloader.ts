@@ -1,15 +1,26 @@
 import type { IFileDownloader } from "../domain/ports";
 
+const BLOB_REVOKE_DELAY_MS = 60_000;
+
 const webFileDownloader: IFileDownloader = {
   async downloadBlob(blob: Blob, filename: string): Promise<void> {
+    if (!blob || blob.size === 0) {
+      throw new Error("Generated export file was empty.");
+    }
     const link = document.createElement("a");
     const url = URL.createObjectURL(blob);
     link.href = url;
     link.download = filename;
+    link.rel = "noopener";
+    link.style.display = "none";
     document.body.appendChild(link);
     link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => {
+      link.remove();
+    }, 1_000);
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, BLOB_REVOKE_DELAY_MS);
   },
 };
 

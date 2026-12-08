@@ -1323,6 +1323,318 @@ async function startServer() {
     },
   );
 
+  // Google Map Tiles API (2D Satellite) session management & proxy
+  const GMP_SOLUTION_ID = "gmp_mcp_codeassist_v1_aistudio";
+  let googleSatelliteSession: { token: string; expiryMs: number } | null = null;
+  let googleSessionInFlight: Promise<string> | null = null;
+
+  class GoogleMapsQuotaError extends Error {
+    status = 429;
+    constructor(message = "Google Maps Platform quota exceeded") {
+      super(message);
+      this.name = "GoogleMapsQuotaError";
+    }
+  }
+
+  const getGoogleMapsApiKey = (): string =>
+    (
+      process.env.VITE_GOOGLE_MAPS_API_KEY ||
+      process.env.GOOGLE_MAPS_API_KEY ||
+      ""
+    ).trim();
+
+  const getMapboxAccessToken = (): string =>
+    (
+      process.env.MAPBOX_ACCESS_TOKEN ||
+      process.env.VITE_MAPBOX_ACCESS_TOKEN ||
+      ""
+    ).trim();
+
+  const fetchGoogleSatelliteSession = async (
+    apiKey: string,
+    forceRefresh = false,
+  ): Promise<string> => {
+    const now = Date.now();
+    if (
+      !forceRefresh &&
+      googleSatelliteSession &&
+      googleSatelliteSession.expiryMs - 5 * 60_000 > now
+    ) {
+      return googleSatelliteSession.token;
+    }
+
+    if (forceRefresh) {
+      googleSatelliteSession = null;
+    }
+
+    if (!googleSessionInFlight) {
+      googleSessionInFlight = (async () => {
+        const sessionUrl = `https://tile.googleapis.com/v1/createSession?key=${encodeURIComponent(apiKey)}`;
+        const response = await fetch(sessionUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Goog-Maps-Solution-ID": GMP_SOLUTION_ID,
+          },
+          body: JSON.stringify({
+            mapType: "satellite",
+            language: "en-US",
+            region: "US",
+          }),
+          signal: AbortSignal.timeout(10_000),
+        });
+
+        if (response.status === 429) {
+          throw new GoogleMapsQuotaError();
+        }
+        if (!response.ok) {
+          const errText = await response.text().catch(() => "");
+          if (errText.includes("RESOURCE_EXHAUSTED")) {
+            throw new GoogleMapsQuotaError();
+          }
+          throw new Error(
+            `Google Map Tiles createSession failed (${response.status})`,
+          );
+        }
+
+        const payload = (await response.json()) as {
+          session?: string;
+          expiry?: string | number;
+        };
+        const token = typeof payload.session === "string" ? payload.session : "";
+        if (!token) {
+          throw new Error("Google Map Tiles createSession returned empty token");
+        }
+        const expirySec = Number(payload.expiry);
+        const expiryMs =
+          Number.isFinite(expirySec) && expirySec > 0
+            ? expirySec * 1000
+            : Date.now() + 60 * 60_000;
+        googleSatelliteSession = { token, expiryMs };
+        return token;
+      })().finally(() => {
+        googleSessionInFlight = null;
+      });
+    }
+
+    return googleSessionInFlight;
+  };
+
+  app.get("/api/satellite/capabilities", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json({
+      google: Boolean(getGoogleMapsApiKey()),
+      mapbox: Boolean(getMapboxAccessToken()),
+    });
+  });
+
+  app.get(
+    "/api/satellite/google/:z/:x/:yFile",
+    async (req: Request, res: Response) => {
+      const apiKey = getGoogleMapsApiKey();
+      if (!apiKey) {
+        res.status(503).json({
+          error:
+            "Google Earth imagery requires VITE_GOOGLE_MAPS_API_KEY to be configured.",
+        });
+        return;
+      }
+
+      const z = String(req.params.z ?? "");
+      const x = String(req.params.x ?? "");
+      const yFile = String(req.params.yFile ?? "");
+      const y = yFile.endsWith(".jpg") ? yFile.slice(0, -4) : "";
+
+      const zNum = Number(z);
+      const xNum = Number(x);
+      const yNum = Number(y);
+      const maxCoord = zNum >= 0 && zNum <= 20 ? 1 << zNum : 0;
+
+      if (
+        !OPENFREEMAP_TILE_INT_RE.test(z) ||
+        !OPENFREEMAP_TILE_INT_RE.test(x) ||
+        !OPENFREEMAP_TILE_INT_RE.test(y) ||
+        zNum < 0 ||
+        zNum > 20 ||
+        xNum < 0 ||
+        xNum >= maxCoord ||
+        yNum < 0 ||
+        yNum >= maxCoord
+      ) {
+        res.status(400).send("Invalid Google satellite tile coordinates");
+        return;
+      }
+
+      const fetchGoogleTile = async (sessionToken: string) => {
+        const upstreamUrl = `https://tile.googleapis.com/v1/2dtiles/${zNum}/${xNum}/${yNum}?session=${encodeURIComponent(sessionToken)}&key=${encodeURIComponent(apiKey)}`;
+        return fetch(upstreamUrl, {
+          method: "GET",
+          headers: {
+            "X-Goog-Maps-Solution-ID": GMP_SOLUTION_ID,
+          },
+          signal: AbortSignal.timeout(10_000),
+        });
+      };
+
+      try {
+        let sessionToken = await fetchGoogleSatelliteSession(apiKey, false);
+        let upstream = await fetchGoogleTile(sessionToken);
+
+        // Refresh session once if Google reports an expired/invalid session token.
+        if (upstream.status === 400 || upstream.status === 401) {
+          sessionToken = await fetchGoogleSatelliteSession(apiKey, true);
+          upstream = await fetchGoogleTile(sessionToken);
+        }
+
+        if (upstream.status === 429) {
+          res.status(429).json({
+            error: {
+              status: "RESOURCE_EXHAUSTED",
+              message: "Google Maps Platform quota exceeded",
+            },
+          });
+          return;
+        }
+        if (upstream.status === 404) {
+          res.setHeader("Cache-Control", "private, max-age=300");
+          res.status(404).end();
+          return;
+        }
+        if (!upstream.ok) {
+          const errText = await upstream.text().catch(() => "");
+          if (errText.includes("RESOURCE_EXHAUSTED")) {
+            res.status(429).json({
+              error: {
+                status: "RESOURCE_EXHAUSTED",
+                message: "Google Maps Platform quota exceeded",
+              },
+            });
+            return;
+          }
+          res.status(upstream.status).end();
+          return;
+        }
+
+        const upstreamContentType = String(
+          upstream.headers.get("content-type") ?? "",
+        ).toLowerCase();
+        if (!upstreamContentType.startsWith("image/")) {
+          res.status(502).end();
+          return;
+        }
+        const safeContentType = upstreamContentType.includes("png")
+          ? "image/png"
+          : "image/jpeg";
+        const buffer = Buffer.from(await upstream.arrayBuffer());
+        res.setHeader("Content-Type", safeContentType);
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        // Respect Google Map Tiles API caching headers rather than forcing long-term storage.
+        const upstreamCacheControl = upstream.headers.get("cache-control");
+        res.setHeader(
+          "Cache-Control",
+          upstreamCacheControl || "private, max-age=300",
+        );
+        const upstreamExpires = upstream.headers.get("expires");
+        if (upstreamExpires) {
+          res.setHeader("Expires", upstreamExpires);
+        }
+        res.status(200).send(buffer);
+      } catch (error) {
+        if (error instanceof GoogleMapsQuotaError) {
+          res.status(429).json({
+            error: {
+              status: "RESOURCE_EXHAUSTED",
+              message: error.message,
+            },
+          });
+          return;
+        }
+        console.warn(
+          `[satellite-google] Tile fetch failed (${z}/${x}/${y}):`,
+          error,
+        );
+        res.status(502).end();
+      }
+    },
+  );
+
+  app.get(
+    "/api/satellite/mapbox/:z/:x/:yFile",
+    async (req: Request, res: Response) => {
+      const mapboxToken = getMapboxAccessToken();
+      if (!mapboxToken) {
+        res.status(503).json({
+          error:
+            "Mapbox Satellite requires MAPBOX_ACCESS_TOKEN in Settings > Secrets.",
+        });
+        return;
+      }
+
+      const z = String(req.params.z ?? "");
+      const x = String(req.params.x ?? "");
+      const yFile = String(req.params.yFile ?? "");
+      const y = yFile.endsWith(".jpg") ? yFile.slice(0, -4) : "";
+
+      const zNum = Number(z);
+      const xNum = Number(x);
+      const yNum = Number(y);
+      const maxCoord = zNum >= 0 && zNum <= 18 ? 1 << zNum : 0;
+
+      if (
+        !OPENFREEMAP_TILE_INT_RE.test(z) ||
+        !OPENFREEMAP_TILE_INT_RE.test(x) ||
+        !OPENFREEMAP_TILE_INT_RE.test(y) ||
+        zNum < 0 ||
+        zNum > 18 ||
+        xNum < 0 ||
+        xNum >= maxCoord ||
+        yNum < 0 ||
+        yNum >= maxCoord
+      ) {
+        res.status(400).send("Invalid Mapbox satellite tile coordinates");
+        return;
+      }
+
+      const upstreamUrl = `https://api.mapbox.com/v4/mapbox.satellite/${zNum}/${xNum}/${yNum}.jpg90?access_token=${encodeURIComponent(mapboxToken)}`;
+      try {
+        const upstream = await fetchUpstreamWithRetry(upstreamUrl, 2, 10_000);
+        if (upstream.status === 404 || upstream.status === 403 || upstream.status === 401) {
+          res.status(upstream.status).end();
+          return;
+        }
+        if (!upstream.ok) {
+          res.status(upstream.status).end();
+          return;
+        }
+        const upstreamContentType = String(
+          upstream.headers.get("content-type") ?? "",
+        ).toLowerCase();
+        if (!upstreamContentType.startsWith("image/")) {
+          res.status(502).end();
+          return;
+        }
+        const safeContentType = upstreamContentType.includes("png")
+          ? "image/png"
+          : "image/jpeg";
+        const buffer = Buffer.from(await upstream.arrayBuffer());
+        res.setHeader("Content-Type", safeContentType);
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        const upstreamCacheControl = upstream.headers.get("cache-control");
+        res.setHeader(
+          "Cache-Control",
+          upstreamCacheControl || "private, max-age=3600",
+        );
+        res.status(200).send(buffer);
+      } catch (error) {
+        console.warn(
+          `[satellite-mapbox] Tile fetch failed (${z}/${x}/${y}):`,
+          error,
+        );
+        res.status(502).end();
+      }
+    },
+  );
+
   app.post("/api/location/research", async (req: Request, res: Response) => {
     const ai = createGeminiClient();
     if (!ai) {

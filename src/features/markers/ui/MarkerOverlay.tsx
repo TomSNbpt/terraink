@@ -11,6 +11,10 @@ import {
   MIN_MARKER_SIZE,
 } from "@/features/markers/domain/constants";
 import { clamp } from "@/shared/geo/math";
+import {
+  projectLngLatOnMap,
+  subscribeMapOverlaySync,
+} from "@/features/routes/infrastructure/maplibre3dRoutes";
 
 const KEYBOARD_MOVE_STEP = 1;
 const KEYBOARD_RESIZE_STEP = 3;
@@ -113,24 +117,30 @@ export default function MarkerOverlay({
             if (!icon) {
               return [];
             }
-            try {
-              const point = map.project([marker.lon, marker.lat]);
-              return [
-                {
-                  marker,
-                  icon,
-                  x: point.x / overzoomScale,
-                  y: point.y / overzoomScale,
-                },
-              ];
-            } catch {
+            const projected = projectLngLatOnMap(map, marker.lat, marker.lon, {
+              overzoomScale,
+              checkOcclusion: true,
+            });
+            if (!projected) {
               return [];
             }
+            if (projected.occluded && !isMarkerEditMode) {
+              return [];
+            }
+            return [
+              {
+                marker,
+                icon,
+                x: projected.x,
+                y: projected.y,
+                occluded: projected.occluded,
+              },
+            ];
           })
         : [],
-    // renderTick drives recomputation when the map view changes
+    // renderTick drives recomputation when the map view or 3D terrain changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [map, markers, customIcons, renderTick],
+    [map, markers, customIcons, overzoomScale, isMarkerEditMode, renderTick],
   );
 
   const updateMarkerByClientPoint = useCallback(
@@ -521,20 +531,7 @@ export default function MarkerOverlay({
     const sync = () => {
       setRenderTick((value) => value + 1);
     };
-
-    mapInst.on("move", sync);
-    mapInst.on("moveend", sync);
-    mapInst.on("rotate", sync);
-    mapInst.on("resize", sync);
-    mapInst.on("load", sync);
-
-    return () => {
-      mapInst.off("move", sync);
-      mapInst.off("moveend", sync);
-      mapInst.off("rotate", sync);
-      mapInst.off("resize", sync);
-      mapInst.off("load", sync);
-    };
+    return subscribeMapOverlaySync(mapInst, sync);
   }, [mapRef]);
 
   if (projectedMarkers.length === 0) {
@@ -548,7 +545,7 @@ export default function MarkerOverlay({
       aria-hidden={!isMarkerEditMode ? "true" : undefined}
       onWheel={handleOverlayWheel}
     >
-      {projectedMarkers.map(({ marker, icon, x, y }) => (
+      {projectedMarkers.map(({ marker, icon, x, y, occluded }) => (
         <div
           key={marker.id}
           data-id={marker.id}
@@ -563,6 +560,7 @@ export default function MarkerOverlay({
             {
               left: `${x}px`,
               top: `${y}px`,
+              ...(occluded ? { opacity: 0.4 } : {}),
               "--marker-highlight-color": getOppositeHighlightColor(marker.color),
             } as CSSProperties
           }

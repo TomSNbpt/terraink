@@ -14,7 +14,9 @@
   "dependencies": {
     "@google/genai": "^3.6.1",
     "@types/express": "^5.0.6",
+    "@types/google.maps": "^3.67.1",
     "@types/pg": "^8.23.1",
+    "@vis.gl/react-google-maps": "^1.10.2",
     "dotenv": "^18.0.10",
     "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.4",

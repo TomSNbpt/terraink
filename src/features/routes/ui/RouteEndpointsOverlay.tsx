@@ -5,6 +5,11 @@ import type { MarkerIconDefinition } from "@/features/markers/domain/types";
 import { findMarkerIcon } from "@/features/markers/infrastructure/iconRegistry";
 import MarkerVisual from "@/features/markers/ui/MarkerVisual";
 import { routeEndpointMarkerItems } from "@/features/routes/infrastructure/helpers";
+import {
+  isLngLatOccludedByTerrain,
+  projectLngLatOnMap,
+  subscribeMapOverlaySync,
+} from "@/features/routes/infrastructure/maplibre3dRoutes";
 
 interface RouteEndpointsOverlayProps {
   routes: Route[];
@@ -28,20 +33,7 @@ export default function RouteEndpointsOverlay({
     if (!map) return;
 
     const sync = () => setRenderTick((value) => value + 1);
-
-    map.on("move", sync);
-    map.on("moveend", sync);
-    map.on("rotate", sync);
-    map.on("resize", sync);
-    map.on("load", sync);
-
-    return () => {
-      map.off("move", sync);
-      map.off("moveend", sync);
-      map.off("rotate", sync);
-      map.off("resize", sync);
-      map.off("load", sync);
-    };
+    return subscribeMapOverlaySync(map, sync);
   }, [mapRef]);
 
   const map = mapRef.current;
@@ -49,12 +41,8 @@ export default function RouteEndpointsOverlay({
     if (!map || !visible) return [];
 
     const projectPoint = (lat: number, lon: number) => {
-      try {
-        const p = map.project([lon, lat]);
-        return { x: p.x / overzoomScale, y: p.y / overzoomScale };
-      } catch {
-        return null;
-      }
+      const p = projectLngLatOnMap(map, lat, lon, { overzoomScale });
+      return p ? { x: p.x, y: p.y } : null;
     };
 
     const markerItems = routeEndpointMarkerItems(routes, {
@@ -81,6 +69,7 @@ export default function RouteEndpointsOverlay({
     for (const marker of markerItems) {
       const icon = findMarkerIcon(marker.iconId, customIcons);
       if (!icon) continue;
+      if (isLngLatOccludedByTerrain(map, marker.lat, marker.lon)) continue;
       const p = projectPoint(marker.lat, marker.lon);
       if (!p) continue;
       items.push({
@@ -100,7 +89,7 @@ export default function RouteEndpointsOverlay({
     }
 
     return items;
-    // renderTick drives recomputation when the map view changes
+    // renderTick drives recomputation when the map view or 3D terrain changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, routes, customIcons, visible, overzoomScale, renderTick]);
 

@@ -4,19 +4,41 @@ export const SATELLITE_SOURCE_ID = "satellite-land-source";
 export const SATELLITE_LAYER_ID = "satellite-land";
 export const SATELLITE_MAX_ZOOM = 18;
 export const SATELLITE_CLOUDLESS_MAX_ZOOM = 14;
+export const SATELLITE_GOOGLE_MAX_ZOOM = 20;
 
-export type SatelliteImagerySource = "highres" | "cloudless";
+export type SatelliteImagerySource = "highres" | "cloudless" | "google" | "mapbox";
 
 export const SATELLITE_IMAGERY_SOURCE_OPTIONS: {
   value: SatelliteImagerySource;
   label: string;
 }[] = [
-  { value: "highres", label: "High-res" },
-  { value: "cloudless", label: "Cloudless" },
+  { value: "highres", label: "High-res (Esri / OSM)" },
+  { value: "cloudless", label: "Cloudless (Sentinel-2)" },
+  { value: "google", label: "Google Earth" },
+  { value: "mapbox", label: "Mapbox Satellite" },
 ];
 
 export const DEFAULT_SATELLITE_IMAGERY_SOURCE: SatelliteImagerySource =
   "highres";
+
+export type GoogleTerrain3dMode = "photorealistic" | "draped";
+
+export const GOOGLE_TERRAIN_3D_MODE_OPTIONS: {
+  value: GoogleTerrain3dMode;
+  label: string;
+}[] = [
+  { value: "photorealistic", label: "Google Photorealistic 3D" },
+  { value: "draped", label: "Draped 3D terrain (poster export)" },
+];
+
+export const DEFAULT_GOOGLE_TERRAIN_3D_MODE: GoogleTerrain3dMode =
+  "photorealistic";
+
+export function normalizeGoogleTerrain3dMode(
+  value: unknown,
+): GoogleTerrain3dMode {
+  return value === "draped" ? "draped" : "photorealistic";
+}
 
 export type SatelliteColorMode = "classified" | "natural";
 
@@ -84,15 +106,18 @@ function lruSet<K, V>(cache: Map<K, V>, key: K, value: V, limit: number): void {
 export function normalizeSatelliteImagerySource(
   value: unknown,
 ): SatelliteImagerySource {
-  return value === "cloudless" ? "cloudless" : "highres";
+  if (value === "cloudless" || value === "google" || value === "mapbox") {
+    return value;
+  }
+  return "highres";
 }
 
 export function getSatelliteSourceMaxZoom(
   source: SatelliteImagerySource,
 ): number {
-  return source === "cloudless"
-    ? SATELLITE_CLOUDLESS_MAX_ZOOM
-    : SATELLITE_MAX_ZOOM;
+  if (source === "cloudless") return SATELLITE_CLOUDLESS_MAX_ZOOM;
+  if (source === "google") return SATELLITE_GOOGLE_MAX_ZOOM;
+  return SATELLITE_MAX_ZOOM;
 }
 
 export function normalizeSatelliteColorMode(
@@ -135,7 +160,14 @@ export function normalizeSatelliteSaturation(value: unknown): number {
 }
 
 function resolveSatelliteTileUrl(source: SatelliteImagerySource): string {
-  const routeSegment = source === "cloudless" ? "cloudless" : "imagery";
+  const routeSegment =
+    source === "cloudless"
+      ? "cloudless"
+      : source === "google"
+        ? "google"
+        : source === "mapbox"
+          ? "mapbox"
+          : "imagery";
   if (typeof window !== "undefined" && window.location?.origin) {
     return `${window.location.origin}/api/satellite/${routeSegment}/{z}/{x}/{y}.jpg`;
   }
@@ -163,6 +195,9 @@ async function fetchRawSatelliteTile(
   url: string,
   abortController: AbortController,
 ): Promise<CachedRawSatelliteTile> {
+  if (abortController.signal.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
   const cached = lruGet(rawTileCache, url);
   if (cached) {
     return cached;
@@ -173,15 +208,38 @@ async function fetchRawSatelliteTile(
     promise = (async () => {
       const response = await fetch(url);
       if (!response.ok) {
+        if (url.includes("/api/satellite/google/")) {
+          if (response.status === 429) {
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new CustomEvent("gmp-quota-exceeded"));
+            }
+          } else {
+            try {
+              const errData = (await response.clone().json()) as {
+                error?: { status?: string };
+              };
+              if (errData?.error?.status === "RESOURCE_EXHAUSTED") {
+                if (typeof window !== "undefined") {
+                  window.dispatchEvent(new CustomEvent("gmp-quota-exceeded"));
+                }
+              }
+            } catch {
+              // Ignore non-JSON error bodies.
+            }
+          }
+        }
         throw new Error(`Satellite tile fetch failed (${response.status})`);
       }
       const buffer = await response.arrayBuffer();
+      const cacheControl = response.headers.get("Cache-Control") ?? undefined;
       const entry: CachedRawSatelliteTile = {
         buffer,
-        cacheControl: response.headers.get("Cache-Control") ?? undefined,
+        cacheControl,
         expires: response.headers.get("Expires") ?? undefined,
       };
-      lruSet(rawTileCache, url, entry, RAW_TILE_CACHE_LIMIT);
+      if (!cacheControl?.toLowerCase().includes("no-store")) {
+        lruSet(rawTileCache, url, entry, RAW_TILE_CACHE_LIMIT);
+      }
       return entry;
     })().finally(() => {
       inFlightRawTiles.delete(url);
@@ -932,18 +990,19 @@ function ensureSatelliteProtocol(): void {
           srcSpanFrac: 1 / scale,
         };
         const cloudlessUrl = buildTileUrl("cloudless", clZ, clX, clY);
+        // Never allow this concurrent helper promise to reject on its own;
+        // if rawTile rejects first (e.g. due to abort), rethrowing here would
+        // surface as an unhandled "Aborted" promise rejection.
         cloudlessRefPromise = fetchRawSatelliteTile(
           cloudlessUrl,
           abortController,
-        ).catch((err) => {
-          if (err instanceof DOMException && err.name === "AbortError") {
-            throw err;
-          }
-          return null;
-        });
+        ).catch(() => null);
       }
 
       const rawTile = await fetchRawSatelliteTile(rawUrl, abortController);
+      if (abortController.signal.aborted) {
+        throw new DOMException("Aborted", "AbortError");
+      }
       const cloudlessTile = cloudlessRefPromise
         ? await cloudlessRefPromise
         : null;

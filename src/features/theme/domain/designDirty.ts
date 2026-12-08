@@ -4,6 +4,7 @@ import type {
   HillshadeMethod,
 } from "@/features/map/infrastructure/terrainDem";
 import type {
+  GoogleTerrain3dMode,
   SatelliteColorMode,
   SatelliteImagerySource,
 } from "@/features/map/infrastructure/satelliteImagery";
@@ -31,6 +32,11 @@ import {
   cloneOverlayGradients,
   type OverlayGradientsConfig,
 } from "@/features/poster/domain/overlayGradient";
+import {
+  areElevationProfilesEqual,
+  cloneElevationProfile,
+  type ElevationProfileConfig,
+} from "@/features/poster/domain/elevationProfile";
 
 export interface LayerToggleSnapshot {
   includeLandcover: boolean;
@@ -56,6 +62,7 @@ export interface LayerToggleSnapshot {
   includeRoadMinorLow: boolean;
   includeRoadOutline: boolean;
   includeTerrain3d: boolean;
+  googleTerrain3dMode: GoogleTerrain3dMode;
   includeHillshade: boolean;
   terrainExaggeration: string;
   hillshadeExaggeration: string;
@@ -79,8 +86,12 @@ export interface LayerToggleSnapshot {
 
 export interface TypographyDesignSnapshot {
   showPosterText: boolean;
+  showPosterCity: boolean;
+  showPosterCountry: boolean;
+  showPosterCoords: boolean;
   showMarkers: boolean;
   overlayGradients: OverlayGradientsConfig;
+  elevationProfile: ElevationProfileConfig;
   displayCity: string;
   displayCountry: string;
   fontFamily: string;
@@ -179,6 +190,7 @@ export function captureThemeDesignBaseline(
       includeRoadMinorLow: form.includeRoadMinorLow,
       includeRoadOutline: form.includeRoadOutline,
       includeTerrain3d: form.includeTerrain3d,
+      googleTerrain3dMode: form.googleTerrain3dMode,
       includeHillshade: form.includeHillshade,
       terrainExaggeration: form.terrainExaggeration,
       hillshadeExaggeration: form.hillshadeExaggeration,
@@ -201,8 +213,12 @@ export function captureThemeDesignBaseline(
     },
     typography: {
       showPosterText: form.showPosterText,
+      showPosterCity: form.showPosterCity,
+      showPosterCountry: form.showPosterCountry,
+      showPosterCoords: form.showPosterCoords,
       showMarkers: form.showMarkers,
       overlayGradients: cloneOverlayGradients(form.overlayGradients),
+      elevationProfile: cloneElevationProfile(form.elevationProfile),
       displayCity: form.displayCity,
       displayCountry: form.displayCountry,
       fontFamily: form.fontFamily,
@@ -311,6 +327,7 @@ export function isThemeDesignModified({
     form.includeRoadMinorLow !== l.includeRoadMinorLow ||
     form.includeRoadOutline !== l.includeRoadOutline ||
     form.includeTerrain3d !== l.includeTerrain3d ||
+    form.googleTerrain3dMode !== l.googleTerrain3dMode ||
     form.includeHillshade !== l.includeHillshade ||
     form.terrainExaggeration !== l.terrainExaggeration ||
     form.hillshadeExaggeration !== l.hillshadeExaggeration ||
@@ -337,8 +354,12 @@ export function isThemeDesignModified({
   const t = baseline.typography;
   if (
     form.showPosterText !== t.showPosterText ||
+    form.showPosterCity !== t.showPosterCity ||
+    form.showPosterCountry !== t.showPosterCountry ||
+    form.showPosterCoords !== t.showPosterCoords ||
     form.showMarkers !== t.showMarkers ||
     !areOverlayGradientsEqual(form.overlayGradients, t.overlayGradients) ||
+    !areElevationProfilesEqual(form.elevationProfile, t.elevationProfile) ||
     form.displayCity !== t.displayCity ||
     form.displayCountry !== t.displayCountry ||
     form.fontFamily !== t.fontFamily

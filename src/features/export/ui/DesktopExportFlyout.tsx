@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useExport } from "@/features/export/application/useExport";
 import type { ExportFormat } from "@/features/export/domain/types";
-import { DownloadIcon, LoaderIcon } from "@/shared/ui/Icons";
+import { CloseIcon, DownloadIcon, LoaderIcon } from "@/shared/ui/Icons";
 
 const FLYOUT_FORMATS: { format: ExportFormat; label: string }[] = [
   { format: "svg", label: "SVG" },
@@ -10,7 +10,8 @@ const FLYOUT_FORMATS: { format: ExportFormat; label: string }[] = [
 ];
 
 export default function DesktopExportFlyout() {
-  const { isExporting, exportPoster } = useExport();
+  const { isExporting, exportError, clearExportError, exportPoster } =
+    useExport();
   const [activeFormat, setActiveFormat] = useState<ExportFormat | null>(null);
 
   useEffect(() => {
@@ -18,12 +19,26 @@ export default function DesktopExportFlyout() {
   }, [isExporting]);
 
   const runExport = (format: ExportFormat) => {
+    clearExportError();
     setActiveFormat(format);
     void exportPoster(format);
   };
 
   return (
     <div className={`desktop-export-fab${isExporting ? " is-exporting" : ""}`}>
+      {exportError ? (
+        <div className="export-modal-error" role="alert">
+          <span>{exportError}</span>
+          <button
+            type="button"
+            className="export-modal-error-dismiss"
+            onClick={clearExportError}
+            aria-label="Dismiss export error"
+          >
+            <CloseIcon />
+          </button>
+        </div>
+      ) : null}
       <div className="desktop-export-flyout">
         {FLYOUT_FORMATS.map(({ format, label }) => (
           <button

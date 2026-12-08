@@ -11,17 +11,27 @@ import { projectMarkerToCanvas } from "@/features/markers/infrastructure/project
 import type { Route } from "@/features/routes/domain/types";
 import { drawRoutesOnCanvas } from "@/features/routes/infrastructure/rendering";
 import { routeEndpointMarkerItems } from "@/features/routes/infrastructure/helpers";
+import {
+  hasNative3dRouteLayers,
+  isLngLatOccludedByTerrain,
+} from "@/features/routes/infrastructure/maplibre3dRoutes";
 import { applyFades } from "@/features/poster/infrastructure/renderer/layers";
 import { drawPosterText } from "@/features/poster/infrastructure/renderer/typography";
+import { drawElevationProfileOnCanvas } from "@/features/poster/infrastructure/renderer/elevationProfileRenderer";
 import type { ResolvedTheme } from "@/features/theme/domain/types";
 import type { TrimRect } from "@/features/layout/domain/bleed";
 import {
+  settleLiveMapForExport,
   waitForMapIdle,
   createOffscreenContainer,
   resolveExportRenderParams,
   type ExportBleedRenderOptions,
 } from "./exportUtils";
 import type { OverlayGradientsConfig } from "@/features/poster/domain/overlayGradient";
+import type {
+  ElevationProfileConfig,
+  ElevationProfileData,
+} from "@/features/poster/domain/elevationProfile";
 
 interface LayeredSvgOptions {
   map: MaplibreMap;
@@ -33,8 +43,14 @@ interface LayeredSvgOptions {
   displayCountry: string;
   fontFamily?: string;
   showPosterText: boolean;
+  showPosterCity?: boolean;
+  showPosterCountry?: boolean;
+  showPosterCoords?: boolean;
   showOverlay: boolean;
   overlayGradients?: OverlayGradientsConfig;
+  elevationProfile?: ElevationProfileConfig;
+  elevationProfileData?: ElevationProfileData | null;
+  elevationPrimaryRoute?: Route | null;
   includeCredits: boolean;
   markers: MarkerItem[];
   markerIcons: MarkerIconDefinition[];
@@ -91,8 +107,14 @@ export async function createLayeredSvgBlobFromMap({
   displayCountry,
   fontFamily,
   showPosterText,
+  showPosterCity,
+  showPosterCountry,
+  showPosterCoords,
   showOverlay,
   overlayGradients,
+  elevationProfile,
+  elevationProfileData,
+  elevationPrimaryRoute,
   includeCredits,
   markers,
   markerIcons,
@@ -100,7 +122,7 @@ export async function createLayeredSvgBlobFromMap({
   trimRect,
   bleedOptions,
 }: LayeredSvgOptions): Promise<Blob> {
-  await waitForMapIdle(map);
+  await settleLiveMapForExport(map);
 
   const {
     center: mapCenter,
@@ -196,11 +218,32 @@ export async function createLayeredSvgBlobFromMap({
       });
     }
 
+    const routesRenderedInMap =
+      Boolean(exportMap.getTerrain()) && hasNative3dRouteLayers(exportStyle);
+    const useMapProjector = pitch > 0.01 || Boolean(exportMap.getTerrain());
+    const projectExportUnoccluded = useMapProjector
+      ? (lat: number, lon: number) => {
+          try {
+            const p = exportMap.project([lon, lat]);
+            if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
+            return { x: p.x * markerScaleX, y: p.y * markerScaleY };
+          } catch {
+            return null;
+          }
+        }
+      : undefined;
+    const projectExportWithOcclusion = useMapProjector
+      ? (lat: number, lon: number) => {
+          if (isLngLatOccludedByTerrain(exportMap, lat, lon)) return null;
+          return projectExportUnoccluded ? projectExportUnoccluded(lat, lon) : null;
+        }
+      : undefined;
+
     const visibleRoutes = routes.filter(
       (route) => route.visible && route.segments.length > 0,
     );
 
-    if (visibleRoutes.length > 0) {
+    if (!routesRenderedInMap && visibleRoutes.length > 0) {
       for (let routeIdx = 0; routeIdx < visibleRoutes.length; routeIdx += 1) {
         const route = visibleRoutes[routeIdx];
         const routesCanvas = document.createElement("canvas");
@@ -215,6 +258,7 @@ export async function createLayeredSvgBlobFromMap({
             markerScaleX,
             markerScaleY,
             markerSizeScale,
+            projectExportUnoccluded,
           );
           const baseLabel = route.label?.trim() || `Route ${routeIdx + 1}`;
           const baseSlug =
@@ -232,10 +276,12 @@ export async function createLayeredSvgBlobFromMap({
       for (let routeIdx = 0; routeIdx < visibleRoutes.length; routeIdx += 1) {
         const route = visibleRoutes[routeIdx];
         const endpointItems = routeEndpointMarkerItems([route], {
-          project: (lat, lon) => {
-            const p = projectMarkerToCanvas(lat, lon, markerProjection);
-            return { x: p.x * markerScaleX, y: p.y * markerScaleY };
-          },
+          project:
+            projectExportUnoccluded ??
+            ((lat, lon) => {
+              const p = projectMarkerToCanvas(lat, lon, markerProjection);
+              return { x: p.x * markerScaleX, y: p.y * markerScaleY };
+            }),
           sizeScale: Math.max(markerScaleX, markerScaleY) * markerSizeScale,
           strokeScale: ((markerScaleX + markerScaleY) / 2) * markerSizeScale,
         });
@@ -253,6 +299,7 @@ export async function createLayeredSvgBlobFromMap({
             markerScaleX,
             markerScaleY,
             markerSizeScale,
+            projectExportWithOcclusion,
           );
           const baseLabel = route.label?.trim() || `Route ${routeIdx + 1}`;
           const baseSlug =
@@ -281,6 +328,7 @@ export async function createLayeredSvgBlobFromMap({
           markerScaleX,
           markerScaleY,
           markerSizeScale,
+          projectExportWithOcclusion,
         );
         overlayLayers.push({
           id: "markers",
@@ -305,9 +353,34 @@ export async function createLayeredSvgBlobFromMap({
           showOverlay,
           includeCredits,
           trimRect,
+          {
+            showCity: showPosterCity,
+            showCountry: showPosterCountry,
+            showCoords: showPosterCoords,
+          },
         );
       }),
     });
+
+    if (!showPosterText && elevationProfile?.enabled && elevationProfileData) {
+      overlayLayers.push({
+        id: "elevation-profile",
+        label: "Elevation Profile",
+        dataUrl: canvasToDataUrl(exportWidth, exportHeight, (ctx) => {
+          drawElevationProfileOnCanvas(
+            ctx,
+            exportWidth,
+            exportHeight,
+            elevationProfile,
+            elevationProfileData,
+            theme,
+            fontFamily ?? "",
+            elevationPrimaryRoute ?? visibleRoutes[0] ?? routes[0] ?? null,
+            trimRect,
+          );
+        }),
+      });
+    }
 
     const escapeAttr = (value: string) =>
       value

@@ -14,6 +14,10 @@ import {
   cloneOverlayGradients,
 } from "../domain/overlayGradient";
 import {
+  DEFAULT_ELEVATION_PROFILE,
+  cloneElevationProfile,
+} from "../domain/elevationProfile";
+import {
   posterReducer,
   type PosterState,
   type PosterAction,
@@ -47,6 +51,7 @@ import {
   DEFAULT_TERRAIN_EXAGGERATION,
 } from "@/features/map/infrastructure/terrainDem";
 import {
+  DEFAULT_GOOGLE_TERRAIN_3D_MODE,
   DEFAULT_SATELLITE_COLOR_BANDS,
   DEFAULT_SATELLITE_COLOR_MODE,
   DEFAULT_SATELLITE_IMAGERY_SOURCE,
@@ -140,6 +145,9 @@ export const DEFAULT_FORM: PosterForm = {
   displayContinent: "Europe",
   fontFamily: "",
   showPosterText: true,
+  showPosterCity: true,
+  showPosterCountry: true,
+  showPosterCoords: true,
   includeCredits: true,
   includeLandcover: true,
   includeBuildings: false,
@@ -164,6 +172,7 @@ export const DEFAULT_FORM: PosterForm = {
   includeRoadMinorLow: true,
   includeRoadOutline: true,
   includeTerrain3d: false,
+  googleTerrain3dMode: DEFAULT_GOOGLE_TERRAIN_3D_MODE,
   includeHillshade: false,
   terrainExaggeration: DEFAULT_TERRAIN_EXAGGERATION,
   hillshadeExaggeration: DEFAULT_HILLSHADE_EXAGGERATION,
@@ -185,6 +194,7 @@ export const DEFAULT_FORM: PosterForm = {
   satelliteSaturation: DEFAULT_SATELLITE_SATURATION,
   showMarkers: true,
   overlayGradients: cloneOverlayGradients(DEFAULT_OVERLAY_GRADIENTS),
+  elevationProfile: cloneElevationProfile(DEFAULT_ELEVATION_PROFILE),
   showCustomMarkers: true,
   showRoutes: true,
   ...COLOR_ADJUST_DEFAULTS,

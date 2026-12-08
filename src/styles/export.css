@@ -59,6 +59,42 @@
   height: 14px;
 }
 
+.export-modal-error {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 146, 124, 0.5);
+  background: rgba(84, 32, 24, 0.88);
+  color: #ffd7cd;
+  font-family: "Spline Sans Mono", monospace;
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+.export-modal-error-dismiss {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 215, 205, 0.8);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.export-modal-error-dismiss:hover {
+  background: rgba(255, 160, 140, 0.16);
+  color: #ffffff;
+}
+
 .export-modal-actions {
   display: grid;
   grid-template-columns: 1fr;

@@ -27,7 +27,9 @@ import {
   normalizeTerrainExaggeration,
 } from "@/features/map/infrastructure/terrainDem";
 import { normalizeOverlayGradients } from "@/features/poster/domain/overlayGradient";
+import { normalizeElevationProfile } from "@/features/poster/domain/elevationProfile";
 import {
+  normalizeGoogleTerrain3dMode,
   normalizeSatelliteColorBands,
   normalizeSatelliteColorMode,
   normalizeSatelliteImagerySource,
@@ -117,9 +119,31 @@ function normalizeSnapshot(
     ...(typeof rawForm.fontFamily === "string"
       ? { fontFamily: rawForm.fontFamily }
       : {}),
-    ...(typeof rawForm.showPosterText === "boolean"
-      ? { showPosterText: rawForm.showPosterText }
-      : {}),
+    ...(() => {
+      const hasLegacy = typeof rawForm.showPosterText === "boolean";
+      const hasCity = typeof rawForm.showPosterCity === "boolean";
+      const hasCountry = typeof rawForm.showPosterCountry === "boolean";
+      const hasCoords = typeof rawForm.showPosterCoords === "boolean";
+      if (!hasLegacy && !hasCity && !hasCountry && !hasCoords) {
+        return {};
+      }
+      const fallback = hasLegacy ? Boolean(rawForm.showPosterText) : true;
+      const showPosterCity = hasCity ? Boolean(rawForm.showPosterCity) : fallback;
+      const showPosterCountry = hasCountry
+        ? Boolean(rawForm.showPosterCountry)
+        : fallback;
+      const showPosterCoords = hasCoords
+        ? Boolean(rawForm.showPosterCoords)
+        : fallback;
+      return {
+        showPosterCity,
+        showPosterCountry,
+        showPosterCoords,
+        showPosterText: Boolean(
+          showPosterCity || showPosterCountry || showPosterCoords,
+        ),
+      };
+    })(),
     ...(typeof rawForm.includeCredits === "boolean"
       ? { includeCredits: rawForm.includeCredits }
       : {}),
@@ -207,6 +231,13 @@ function normalizeSnapshot(
     ...(typeof rawForm.includeTerrain3d === "boolean"
       ? { includeTerrain3d: rawForm.includeTerrain3d }
       : {}),
+    ...(typeof rawForm.googleTerrain3dMode === "string"
+      ? {
+          googleTerrain3dMode: normalizeGoogleTerrain3dMode(
+            rawForm.googleTerrain3dMode,
+          ),
+        }
+      : {}),
     ...(typeof rawForm.includeHillshade === "boolean"
       ? { includeHillshade: rawForm.includeHillshade }
       : {}),
@@ -218,11 +249,13 @@ function normalizeSnapshot(
           ),
         }
       : {}),
-    ...(typeof rawForm.hillshadeExaggeration === "string"
-      ? { hillshadeExaggeration: rawForm.hillshadeExaggeration }
+    ...(typeof rawForm.hillshadeExaggeration === "string" ||
+    typeof rawForm.hillshadeExaggeration === "number"
+      ? { hillshadeExaggeration: String(rawForm.hillshadeExaggeration) }
       : {}),
-    ...(typeof rawForm.hillshadeDirection === "string"
-      ? { hillshadeDirection: rawForm.hillshadeDirection }
+    ...(typeof rawForm.hillshadeDirection === "string" ||
+    typeof rawForm.hillshadeDirection === "number"
+      ? { hillshadeDirection: String(rawForm.hillshadeDirection) }
       : {}),
     ...(typeof rawForm.hillshadeMethod === "string"
       ? { hillshadeMethod: normalizeHillshadeMethod(rawForm.hillshadeMethod) }
@@ -239,8 +272,9 @@ function normalizeSnapshot(
     ...(typeof rawForm.contourDensity === "string"
       ? { contourDensity: normalizeContourDensity(rawForm.contourDensity) }
       : {}),
-    ...(typeof rawForm.contourOpacity === "string"
-      ? { contourOpacity: rawForm.contourOpacity }
+    ...(typeof rawForm.contourOpacity === "string" ||
+    typeof rawForm.contourOpacity === "number"
+      ? { contourOpacity: String(rawForm.contourOpacity) }
       : {}),
     ...(typeof rawForm.contourColor === "string"
       ? { contourColor: rawForm.contourColor }
@@ -303,26 +337,34 @@ function normalizeSnapshot(
     ...(rawForm.overlayGradients && typeof rawForm.overlayGradients === "object"
       ? { overlayGradients: normalizeOverlayGradients(rawForm.overlayGradients) }
       : {}),
+    ...(rawForm.elevationProfile && typeof rawForm.elevationProfile === "object"
+      ? { elevationProfile: normalizeElevationProfile(rawForm.elevationProfile) }
+      : {}),
     ...(typeof rawForm.showCustomMarkers === "boolean"
       ? { showCustomMarkers: rawForm.showCustomMarkers }
       : {}),
     ...(typeof rawForm.showRoutes === "boolean"
       ? { showRoutes: rawForm.showRoutes }
       : {}),
-    ...(typeof rawForm.colorBrightness === "string"
-      ? { colorBrightness: rawForm.colorBrightness }
+    ...(typeof rawForm.colorBrightness === "string" ||
+    typeof rawForm.colorBrightness === "number"
+      ? { colorBrightness: String(rawForm.colorBrightness) }
       : {}),
-    ...(typeof rawForm.colorContrast === "string"
-      ? { colorContrast: rawForm.colorContrast }
+    ...(typeof rawForm.colorContrast === "string" ||
+    typeof rawForm.colorContrast === "number"
+      ? { colorContrast: String(rawForm.colorContrast) }
       : {}),
-    ...(typeof rawForm.colorSaturation === "string"
-      ? { colorSaturation: rawForm.colorSaturation }
+    ...(typeof rawForm.colorSaturation === "string" ||
+    typeof rawForm.colorSaturation === "number"
+      ? { colorSaturation: String(rawForm.colorSaturation) }
       : {}),
-    ...(typeof rawForm.colorHue === "string"
-      ? { colorHue: rawForm.colorHue }
+    ...(typeof rawForm.colorHue === "string" ||
+    typeof rawForm.colorHue === "number"
+      ? { colorHue: String(rawForm.colorHue) }
       : {}),
-    ...(typeof rawForm.colorWarmth === "string"
-      ? { colorWarmth: rawForm.colorWarmth }
+    ...(typeof rawForm.colorWarmth === "string" ||
+    typeof rawForm.colorWarmth === "number"
+      ? { colorWarmth: String(rawForm.colorWarmth) }
       : {}),
     ...(typeof rawForm.colorInvert === "boolean"
       ? { colorInvert: rawForm.colorInvert }

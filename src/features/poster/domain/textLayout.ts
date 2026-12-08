@@ -10,6 +10,104 @@ export const TEXT_DIVIDER_Y_RATIO = 0.875;
 export const TEXT_COUNTRY_Y_RATIO = 0.9;
 export const TEXT_COORDS_Y_RATIO = 0.93;
 
+const TEXT_CITY_SOLO_Y_RATIO = 0.91;
+const TEXT_COUNTRY_BOTTOM_Y_RATIO = 0.926;
+const TEXT_DIVIDER_ABOVE_GAP = 0.03;
+const TEXT_DIVIDER_BELOW_GAP = 0.025;
+const TEXT_COUNTRY_COORDS_GAP = 0.03;
+
+export interface PosterTextVisibility {
+  showCity: boolean;
+  showCountry: boolean;
+  showCoords: boolean;
+}
+
+export interface ResolvedPosterTextLayout {
+  hasAnyText: boolean;
+  showCity: boolean;
+  showDivider: boolean;
+  showCountry: boolean;
+  showCoords: boolean;
+  cityYRatio: number;
+  dividerYRatio: number;
+  countryYRatio: number;
+  coordsYRatio: number;
+}
+
+export function resolvePosterTextVisibility(
+  showPosterText: boolean,
+  visibility?: Partial<PosterTextVisibility>,
+): PosterTextVisibility {
+  const showCity =
+    typeof visibility?.showCity === "boolean"
+      ? visibility.showCity
+      : showPosterText;
+  const showCountry =
+    typeof visibility?.showCountry === "boolean"
+      ? visibility.showCountry
+      : showPosterText;
+  const showCoords =
+    typeof visibility?.showCoords === "boolean"
+      ? visibility.showCoords
+      : showPosterText;
+  return { showCity, showCountry, showCoords };
+}
+
+/**
+ * Computes bottom-aligned vertical positions for enabled poster text elements,
+ * closing gaps when individual lines are hidden and showing the horizontal
+ * divider only when text appears both above (City) and below it.
+ */
+export function computePosterTextLayout(
+  visibility: PosterTextVisibility,
+): ResolvedPosterTextLayout {
+  const { showCity, showCountry, showCoords } = visibility;
+  const hasAnyText = showCity || showCountry || showCoords;
+  const showDivider = showCity && (showCountry || showCoords);
+
+  let cityYRatio = TEXT_CITY_Y_RATIO;
+  let dividerYRatio = TEXT_DIVIDER_Y_RATIO;
+  let countryYRatio = TEXT_COUNTRY_Y_RATIO;
+  let coordsYRatio = TEXT_COORDS_Y_RATIO;
+
+  if (showCity && showCountry && showCoords) {
+    // Default full layout (exact original ratios)
+    coordsYRatio = TEXT_COORDS_Y_RATIO;
+    countryYRatio = TEXT_COUNTRY_Y_RATIO;
+    dividerYRatio = TEXT_DIVIDER_Y_RATIO;
+    cityYRatio = TEXT_CITY_Y_RATIO;
+  } else if (showCity && showCountry && !showCoords) {
+    countryYRatio = TEXT_COUNTRY_BOTTOM_Y_RATIO;
+    dividerYRatio = countryYRatio - TEXT_DIVIDER_BELOW_GAP;
+    cityYRatio = dividerYRatio - TEXT_DIVIDER_ABOVE_GAP;
+  } else if (showCity && !showCountry && showCoords) {
+    coordsYRatio = TEXT_COORDS_Y_RATIO;
+    dividerYRatio = coordsYRatio - TEXT_DIVIDER_BELOW_GAP;
+    cityYRatio = dividerYRatio - TEXT_DIVIDER_ABOVE_GAP;
+  } else if (!showCity && showCountry && showCoords) {
+    coordsYRatio = TEXT_COORDS_Y_RATIO;
+    countryYRatio = coordsYRatio - TEXT_COUNTRY_COORDS_GAP;
+  } else if (showCity) {
+    cityYRatio = TEXT_CITY_SOLO_Y_RATIO;
+  } else if (showCountry) {
+    countryYRatio = TEXT_COUNTRY_BOTTOM_Y_RATIO;
+  } else if (showCoords) {
+    coordsYRatio = TEXT_COORDS_Y_RATIO;
+  }
+
+  return {
+    hasAnyText,
+    showCity,
+    showDivider,
+    showCountry,
+    showCoords,
+    cityYRatio,
+    dividerYRatio,
+    countryYRatio,
+    coordsYRatio,
+  };
+}
+
 /** Margin from the edges for attribution/credits. */
 export const TEXT_EDGE_MARGIN_RATIO = 0.02;
 

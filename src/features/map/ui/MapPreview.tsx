@@ -16,12 +16,14 @@ import {
   TERRAIN_DEM_SOURCE_ID,
 } from "@/features/map/infrastructure/terrainDem";
 import { SATELLITE_SOURCE_ID } from "@/features/map/infrastructure/satelliteImagery";
+import { ROUTE_3D_SOURCE_ID } from "@/features/routes/infrastructure/maplibre3dRoutes";
 
 const TERRAIN_SOURCE_IDS = new Set<string>([
   TERRAIN_DEM_SOURCE_ID,
   TERRAIN_3D_SOURCE_ID,
   TERRAIN_CONTOUR_SOURCE_ID,
   SATELLITE_SOURCE_ID,
+  ROUTE_3D_SOURCE_ID,
 ]);
 
 function getLayerSourceId(layer: LayerSpecification): string | null {
@@ -168,6 +170,8 @@ function applyIncrementalStyleWithTerrainSwap(
 ): void {
   const changedTerrainSources = new Set<string>();
 
+  const liveLayers = (map.getStyle()?.layers ?? []) as LayerSpecification[];
+
   for (const sourceId of TERRAIN_SOURCE_IDS) {
     const prevSpec = prev.sources[sourceId];
     const nextSpec = next.sources[sourceId];
@@ -177,6 +181,13 @@ function applyIncrementalStyleWithTerrainSwap(
     const nextLayers = next.layers.filter(
       (layer) => getLayerSourceId(layer) === sourceId,
     );
+    const liveHasSource = Boolean(map.getSource(sourceId));
+    const liveHasLayer = liveLayers.some(
+      (layer) => getLayerSourceId(layer) === sourceId,
+    );
+    const liveOutOfSync =
+      liveHasSource !== Boolean(nextSpec) ||
+      liveHasLayer !== (nextLayers.length > 0);
     const layersStructureChanged =
       prevLayers.length !== nextLayers.length ||
       prevLayers.some(
@@ -186,6 +197,7 @@ function applyIncrementalStyleWithTerrainSwap(
       );
 
     if (
+      liveOutOfSync ||
       JSON.stringify(prevSpec) !== JSON.stringify(nextSpec) ||
       layersStructureChanged
     ) {
@@ -207,6 +219,11 @@ function applyIncrementalStyleWithTerrainSwap(
 
   if (changedTerrainSources.size > 0) {
     for (const sourceId of changedTerrainSources) {
+      for (const layer of liveLayers) {
+        if (getLayerSourceId(layer) === sourceId && map.getLayer(layer.id)) {
+          map.removeLayer(layer.id);
+        }
+      }
       for (const layer of prev.layers) {
         if (getLayerSourceId(layer) === sourceId && map.getLayer(layer.id)) {
           map.removeLayer(layer.id);
@@ -303,6 +320,7 @@ export default function MapPreview({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const isSyncing = useRef(false);
   const hasMountedStyleRef = useRef(false);
+  const hasInitialLoadedRef = useRef(false);
   const prevStyleRef = useRef<StyleSpecification | null>(null);
   const lastPresetLoadSeqRef = useRef(presetLoadSeq);
   const centerRef = useRef(center);
@@ -362,18 +380,24 @@ export default function MapPreview({
     };
 
     map.on("load", () => {
+      hasInitialLoadedRef.current = true;
       retryCount = 0;
       clearRetryTimer();
     });
 
     map.on("error", (event) => {
       if (isDisposed) return;
+      const errName = String(
+        (event?.error as { name?: unknown } | undefined)?.name ?? "",
+      );
       const errMessage = String(event?.error?.message ?? "");
+      if (errName === "AbortError" || errMessage === "Aborted") {
+        return;
+      }
       const sourceId = (event as { sourceId?: string })?.sourceId;
       const isTransientFetchError =
         errMessage.includes("Failed to fetch") ||
         errMessage.includes("AJAXError") ||
-        errMessage.includes("AbortError") ||
         sourceId === "openfreemap";
 
       if (
@@ -432,6 +456,7 @@ export default function MapPreview({
 
     return () => {
       isDisposed = true;
+      hasInitialLoadedRef.current = false;
       clearRetryTimer();
       resizeObserver.disconnect();
       mapRef.current = null;
@@ -572,8 +597,11 @@ export default function MapPreview({
       return;
     }
 
-    // If the map hasn't finished loading the initial style yet, queue a full setStyle.
-    if (!map.isStyleLoaded()) {
+    // Only defer to the one-time "load" event before the initial map load
+    // completes. After initial load, map.isStyleLoaded() can transiently be
+    // false while raster/DEM tiles fetch — waiting on "load" then would drop
+    // style updates forever (leaving satellite/terrain layers stuck on).
+    if (!hasInitialLoadedRef.current && !map.isStyleLoaded()) {
       const applyWhenReady = () => {
         map.setStyle(style);
         prevStyleRef.current = style;
@@ -585,9 +613,11 @@ export default function MapPreview({
     }
 
     // Fast path: apply paint/layout/zoom changes directly, and swap terrain
-    // DEM/contour sources in place so adjusting elevation exaggeration or
-    // toggling terrain layers never flashes the base map.
+    // DEM/contour/satellite sources in place so adjusting elevation exaggeration
+    // or toggling terrain layers never flashes the base map.
+    const liveStyleReady = Boolean(map.getStyle()?.layers?.length);
     if (
+      liveStyleReady &&
       prevStyleRef.current &&
       canApplyIncrementalWithTerrainSwap(prevStyleRef.current, style)
     ) {

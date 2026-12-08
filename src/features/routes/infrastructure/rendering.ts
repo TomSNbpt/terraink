@@ -94,15 +94,17 @@ export function drawRoutesOnCanvas(
   scaleX = 1,
   scaleY = 1,
   sizeScale = 1,
+  projectPoint?: RoutePointProjector,
 ): void {
   const widthScale = ((scaleX + scaleY) / 2) * sizeScale;
   drawRoutesWithProjector(
     ctx,
     routes,
-    (lat, lon) => {
-      const { x, y } = projectMarkerToCanvas(lat, lon, projection);
-      return { x: x * scaleX, y: y * scaleY };
-    },
+    projectPoint ??
+      ((lat, lon) => {
+        const { x, y } = projectMarkerToCanvas(lat, lon, projection);
+        return { x: x * scaleX, y: y * scaleY };
+      }),
     { widthScale },
   );
 }

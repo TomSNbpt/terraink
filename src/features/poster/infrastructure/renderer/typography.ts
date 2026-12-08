@@ -2,15 +2,14 @@ import { formatCoordinates } from "@/shared/geo/posterBounds";
 import type { Coordinate } from "@/shared/geo/types";
 import {
   TEXT_DIMENSION_REFERENCE_PX,
-  TEXT_CITY_Y_RATIO,
-  TEXT_DIVIDER_Y_RATIO,
-  TEXT_COUNTRY_Y_RATIO,
-  TEXT_COORDS_Y_RATIO,
   CITY_FONT_BASE_PX,
   COUNTRY_FONT_BASE_PX,
   COORDS_FONT_BASE_PX,
   formatCityLabel,
   computeCityFontScale,
+  computePosterTextLayout,
+  resolvePosterTextVisibility,
+  type PosterTextVisibility,
 } from "@/features/poster/domain/textLayout";
 import type { TrimRect } from "@/features/layout/domain/bleed";
 
@@ -27,8 +26,12 @@ export function drawPosterText(
   _showOverlay: boolean,
   _includeCredits: boolean = false,
   trimRect?: TrimRect,
+  textVisibility?: Partial<PosterTextVisibility>,
 ): void {
-  if (!showPosterText) return;
+  const layout = computePosterTextLayout(
+    resolvePosterTextVisibility(showPosterText, textVisibility),
+  );
+  if (!layout.hasAnyText) return;
 
   const tx = trimRect?.x ?? 0;
   const ty = trimRect?.y ?? 0;
@@ -54,33 +57,42 @@ export function drawPosterText(
   const countryFontSize = COUNTRY_FONT_BASE_PX * dimScale;
   const coordinateFontSize = COORDS_FONT_BASE_PX * dimScale;
   const centerX = tx + tw * 0.5;
-  const cityY = ty + th * TEXT_CITY_Y_RATIO;
-  const lineY = ty + th * TEXT_DIVIDER_Y_RATIO;
-  const countryY = ty + th * TEXT_COUNTRY_Y_RATIO;
-  const coordinatesY = ty + th * TEXT_COORDS_Y_RATIO;
+  const cityY = ty + th * layout.cityYRatio;
+  const lineY = ty + th * layout.dividerYRatio;
+  const countryY = ty + th * layout.countryYRatio;
+  const coordinatesY = ty + th * layout.coordsYRatio;
 
   ctx.fillStyle = textColor;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = `700 ${cityFontSize}px ${titleFontFamily}`;
-  ctx.fillText(cityLabel, centerX, cityY);
 
-  ctx.strokeStyle = textColor;
-  ctx.lineWidth = 3 * dimScale;
-  ctx.beginPath();
-  ctx.moveTo(tx + tw * 0.4, lineY);
-  ctx.lineTo(tx + tw * 0.6, lineY);
-  ctx.stroke();
+  if (layout.showCity) {
+    ctx.font = `700 ${cityFontSize}px ${titleFontFamily}`;
+    ctx.fillText(cityLabel, centerX, cityY);
+  }
 
-  ctx.font = `300 ${countryFontSize}px ${titleFontFamily}`;
-  ctx.fillText(country.toUpperCase(), centerX, countryY);
+  if (layout.showDivider) {
+    ctx.strokeStyle = textColor;
+    ctx.lineWidth = 3 * dimScale;
+    ctx.beginPath();
+    ctx.moveTo(tx + tw * 0.4, lineY);
+    ctx.lineTo(tx + tw * 0.6, lineY);
+    ctx.stroke();
+  }
 
-  ctx.globalAlpha = 0.75;
-  ctx.font = `400 ${coordinateFontSize}px ${bodyFontFamily}`;
-  ctx.fillText(
-    formatCoordinates(center.lat, center.lon),
-    centerX,
-    coordinatesY,
-  );
-  ctx.globalAlpha = 1;
+  if (layout.showCountry) {
+    ctx.font = `300 ${countryFontSize}px ${titleFontFamily}`;
+    ctx.fillText(country.toUpperCase(), centerX, countryY);
+  }
+
+  if (layout.showCoords) {
+    ctx.globalAlpha = 0.75;
+    ctx.font = `400 ${coordinateFontSize}px ${bodyFontFamily}`;
+    ctx.fillText(
+      formatCoordinates(center.lat, center.lon),
+      centerX,
+      coordinatesY,
+    );
+    ctx.globalAlpha = 1;
+  }
 }

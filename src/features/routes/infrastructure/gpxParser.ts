@@ -10,6 +10,14 @@ function deriveLabelFromGpx(doc: Document, fallback: string): string {
   return raw && raw.length > 0 ? raw : fallback;
 }
 
+function parsePointElevation(pt: Element): number | undefined {
+  const eleNode = pt.getElementsByTagName("ele")[0];
+  const raw = eleNode?.textContent?.trim();
+  if (!raw) return undefined;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 function parseSegments(doc: Document): Coordinate[][] {
   const segmentNodes = Array.from(doc.getElementsByTagName("trkseg"));
   const segments: Coordinate[][] = [];
@@ -21,7 +29,8 @@ function parseSegments(doc: Document): Coordinate[][] {
       const lat = Number(pt.getAttribute("lat"));
       const lon = Number(pt.getAttribute("lon"));
       if (Number.isFinite(lat) && Number.isFinite(lon)) {
-        points.push({ lat, lon });
+        const ele = parsePointElevation(pt);
+        points.push(ele !== undefined ? { lat, lon, ele } : { lat, lon });
       }
     }
     if (points.length >= 2) {

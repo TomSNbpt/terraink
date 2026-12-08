@@ -72,7 +72,11 @@ export function unregisterRuntimeGpxFile(filename: string): void {
 
 function cloneSegments(segments: Coordinate[][]): Coordinate[][] {
   return segments.map((segment) =>
-    segment.map((point) => ({ lat: point.lat, lon: point.lon })),
+    segment.map((point) =>
+      typeof point.ele === "number" && Number.isFinite(point.ele)
+        ? { lat: point.lat, lon: point.lon, ele: point.ele }
+        : { lat: point.lat, lon: point.lon },
+    ),
   );
 }
 
@@ -89,17 +93,23 @@ function parseGpxXmlSegments(xml: string): Coordinate[][] {
   const segMatches = xml.match(/<trkseg\b[^>]*>[\s\S]*?<\/trkseg>/gi) ?? [];
   const blocks = segMatches.length > 0 ? segMatches : [xml];
   const ptPattern =
-    /<(?:trkpt|rtept)\b[^>]*\blat=["']([^"']+)["'][^>]*\blon=["']([^"']+)["'][^>]*\/?>/gi;
+    /<(trkpt|rtept)\b[^>]*\blat=["']([^"']+)["'][^>]*\blon=["']([^"']+)["'][^>]*?(?:\/>|>([\s\S]*?)<\/\1>)/gi;
+  const elePattern = /<ele>\s*([^<\s]+)\s*<\/ele>/i;
 
   for (const block of blocks) {
     const points: Coordinate[] = [];
     ptPattern.lastIndex = 0;
     let match: RegExpExecArray | null = ptPattern.exec(block);
     while (match) {
-      const lat = Number(match[1]);
-      const lon = Number(match[2]);
+      const lat = Number(match[2]);
+      const lon = Number(match[3]);
       if (Number.isFinite(lat) && Number.isFinite(lon)) {
-        points.push({ lat, lon });
+        const inner = match[4];
+        const eleMatch = inner ? elePattern.exec(inner) : null;
+        const ele = eleMatch ? Number(eleMatch[1]) : NaN;
+        points.push(
+          Number.isFinite(ele) ? { lat, lon, ele } : { lat, lon },
+        );
       }
       match = ptPattern.exec(block);
     }
@@ -276,8 +286,10 @@ export function serializeRouteToGpxXml(
     .filter((segment) => segment.length > 0)
     .map((segment) => {
       const pointsXml = segment
-        .map(
-          (point) => `      <trkpt lat="${point.lat}" lon="${point.lon}" />`,
+        .map((point) =>
+          typeof point.ele === "number" && Number.isFinite(point.ele)
+            ? `      <trkpt lat="${point.lat}" lon="${point.lon}"><ele>${Math.round(point.ele * 100) / 100}</ele></trkpt>`
+            : `      <trkpt lat="${point.lat}" lon="${point.lon}" />`,
         )
         .join("\n");
       return `    <trkseg>\n${pointsXml}\n    </trkseg>`;

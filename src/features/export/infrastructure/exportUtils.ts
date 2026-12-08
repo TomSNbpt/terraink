@@ -5,34 +5,93 @@ import maplibregl, {
 import type { MarkerProjectionInput } from "@/features/markers/domain/types";
 import { MAP_OVERZOOM_SCALE } from "@/features/map/infrastructure/constants";
 
-const EXPORT_MAP_TIMEOUT_MS = 15_000;
+const EXPORT_MAP_TIMEOUT_MS = 45_000;
+const LIVE_MAP_SETTLE_TIMEOUT_MS = 3_500;
+
+export interface WaitForMapIdleOptions {
+  timeoutMs?: number;
+  /**
+   * When true, resolve instead of rejecting if the timeout expires after the
+   * map has already loaded its style or rendered frames (prevents a single
+   * stalled horizon/background tile from aborting the entire download).
+   */
+  allowProceedOnTimeout?: boolean;
+}
 
 /**
  * Waits for MapLibre to finish rendering (idle, no active movement).
- * Rejects if tiles don't settle within the timeout.
+ * Cleans up all listeners and gracefully proceeds if the map has already
+ * painted frames when a non-critical background tile stalls past timeout.
  */
-export function waitForMapIdle(map: MaplibreMap): Promise<void> {
+export function waitForMapIdle(
+  map: MaplibreMap,
+  options: WaitForMapIdleOptions = {},
+): Promise<void> {
+  const timeoutMs = options.timeoutMs ?? EXPORT_MAP_TIMEOUT_MS;
+  const allowProceedOnTimeout = options.allowProceedOnTimeout ?? true;
+
   return new Promise<void>((resolve, reject) => {
     let settled = false;
-    const timeout = window.setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      reject(new Error("Timed out while waiting for map tiles to render."));
-    }, EXPORT_MAP_TIMEOUT_MS);
+    let hasRenderedFrame = false;
+
+    const cleanup = () => {
+      window.clearTimeout(timeout);
+      map.off("idle", finish);
+      map.off("render", markRendered);
+    };
+
+    const markRendered = () => {
+      hasRenderedFrame = true;
+    };
 
     const finish = () => {
       if (settled) return;
       settled = true;
-      window.clearTimeout(timeout);
+      cleanup();
       resolve();
     };
+
+    const timeout = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+
+      let styleLoaded = false;
+      try {
+        styleLoaded = Boolean(map.isStyleLoaded());
+      } catch {
+        styleLoaded = false;
+      }
+
+      if (allowProceedOnTimeout && (styleLoaded || hasRenderedFrame)) {
+        resolve();
+        return;
+      }
+
+      reject(new Error("Timed out while waiting for map tiles to render."));
+    }, timeoutMs);
 
     if (map.loaded() && !map.isMoving()) {
       finish();
       return;
     }
 
+    map.on("render", markRendered);
     map.once("idle", finish);
+  });
+}
+
+/**
+ * Briefly settles the live preview map before reading its camera/style for
+ * offscreen export. Never fails the export if a background tile is still busy.
+ */
+export function settleLiveMapForExport(map: MaplibreMap): Promise<void> {
+  return waitForMapIdle(map, {
+    timeoutMs: LIVE_MAP_SETTLE_TIMEOUT_MS,
+    allowProceedOnTimeout: true,
+  }).catch(() => {
+    // Proceeding with the current live camera/style is always safe because
+    // the offscreen export map renders its own high-resolution frame.
   });
 }
 

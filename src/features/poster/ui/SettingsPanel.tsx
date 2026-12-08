@@ -277,11 +277,18 @@ export default function SettingsPanel({
                 <TypographySection
                   form={state.form}
                   effectiveTheme={effectiveTheme}
+                  routes={state.routes}
                   onChange={handleChange}
                   onOverlayGradientsChange={(overlayGradients) =>
                     dispatch({
                       type: "SET_OVERLAY_GRADIENTS",
                       overlayGradients,
+                    })
+                  }
+                  onElevationProfileChange={(elevationProfile) =>
+                    dispatch({
+                      type: "SET_ELEVATION_PROFILE",
+                      elevationProfile,
                     })
                   }
                   fontOptions={FONT_OPTIONS}

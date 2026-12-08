@@ -2,8 +2,24 @@ import maplibregl from "maplibre-gl";
 import { transformMapRequest } from "@/features/map/infrastructure/maplibreStyle";
 import { MAP_MAX_PITCH } from "@/features/map/infrastructure/constants";
 import type { Map as MaplibreMap } from "maplibre-gl";
-import type { MarkerProjectionInput } from "@/features/markers/domain/types";
+import type {
+  MarkerItem,
+  MarkerProjectionInput,
+} from "@/features/markers/domain/types";
+import { projectMarkerToCanvas } from "@/features/markers/infrastructure/projection";
+import type { Route } from "@/features/routes/domain/types";
 import {
+  routeEndpoints,
+  routeFinishApproachPoint,
+  routeMileMarkers,
+} from "@/features/routes/infrastructure/helpers";
+import {
+  hasNative3dRouteLayers,
+  isLngLatOccludedByTerrain,
+} from "@/features/routes/infrastructure/maplibre3dRoutes";
+import type { ExportPointProjector } from "@/features/poster/domain/types";
+import {
+  settleLiveMapForExport,
   waitForMapIdle,
   createOffscreenContainer,
   resolveExportRenderParams,
@@ -16,6 +32,17 @@ export interface CapturedMapResult {
   markerScaleX: number;
   markerScaleY: number;
   markerSizeScale: number;
+  projectPoint?: ExportPointProjector;
+  routesRenderedInMap: boolean;
+}
+
+export interface CaptureMapOverlayContext {
+  routes?: Route[];
+  markers?: MarkerItem[];
+}
+
+function coordKey(lat: number, lon: number): string {
+  return `${lat.toFixed(7)},${lon.toFixed(7)}`;
 }
 
 /**
@@ -27,8 +54,9 @@ export async function captureMapAsCanvas(
   exportWidth: number,
   exportHeight: number,
   bleedOptions?: ExportBleedRenderOptions,
+  overlayContext?: CaptureMapOverlayContext,
 ): Promise<CapturedMapResult> {
-  await waitForMapIdle(map);
+  await settleLiveMapForExport(map);
 
   const {
     center,
@@ -44,6 +72,9 @@ export async function captureMapAsCanvas(
     markerScaleY,
     markerSizeScale,
   } = resolveExportRenderParams(map, exportWidth, exportHeight, bleedOptions);
+
+  const routesRenderedInMap =
+    Boolean(style.terrain) && hasNative3dRouteLayers(style);
 
   const offscreenContainer = createOffscreenContainer(renderWidth, renderHeight);
   document.body.appendChild(offscreenContainer);
@@ -67,6 +98,81 @@ export async function captureMapAsCanvas(
   try {
     await waitForMapIdle(exportMap);
 
+    let projectPoint: ExportPointProjector | undefined;
+    const has3dOrTilt = pitch > 0.01 || Boolean(exportMap.getTerrain());
+    if (has3dOrTilt && overlayContext) {
+      const projectedLookup = new Map<
+        string,
+        { x: number; y: number; occluded: boolean }
+      >();
+
+      const recordPoint = (lat: number, lon: number, testOcclusion: boolean) => {
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+        const key = coordKey(lat, lon);
+        const existing = projectedLookup.get(key);
+        if (existing) {
+          if (testOcclusion && !existing.occluded) {
+            existing.occluded = isLngLatOccludedByTerrain(exportMap, lat, lon);
+          }
+          return;
+        }
+        try {
+          const p = exportMap.project([lon, lat]);
+          if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+          projectedLookup.set(key, {
+            x: p.x * markerScaleX,
+            y: p.y * markerScaleY,
+            occluded: testOcclusion
+              ? isLngLatOccludedByTerrain(exportMap, lat, lon)
+              : false,
+          });
+        } catch {
+          // Ignore projection errors for out-of-range coordinates
+        }
+      };
+
+      for (const marker of overlayContext.markers ?? []) {
+        recordPoint(marker.lat, marker.lon, true);
+      }
+
+      for (const route of overlayContext.routes ?? []) {
+        if (!route.visible || route.segments.length === 0) continue;
+        if (route.showEndpoints) {
+          const endpoints = routeEndpoints(route);
+          if (endpoints) {
+            recordPoint(endpoints.start.lat, endpoints.start.lon, true);
+            recordPoint(endpoints.finish.lat, endpoints.finish.lon, true);
+          }
+          const approach = routeFinishApproachPoint(route);
+          if (approach) {
+            recordPoint(approach.lat, approach.lon, false);
+          }
+        }
+        if (route.showMileMarkers) {
+          for (const milePt of routeMileMarkers(route)) {
+            recordPoint(milePt.lat, milePt.lon, true);
+          }
+        }
+        if (!routesRenderedInMap || route.separateOverlaps) {
+          for (const segment of route.segments) {
+            for (const pt of segment) {
+              recordPoint(pt.lat, pt.lon, false);
+            }
+          }
+        }
+      }
+
+      projectPoint = (lat, lon, opts) => {
+        const hit = projectedLookup.get(coordKey(lat, lon));
+        if (hit) {
+          if (opts?.checkOcclusion && hit.occluded) return null;
+          return { x: hit.x, y: hit.y };
+        }
+        const fallback = projectMarkerToCanvas(lat, lon, markerProjection);
+        return { x: fallback.x * markerScaleX, y: fallback.y * markerScaleY };
+      };
+    }
+
     const glCanvas = exportMap.getCanvas();
     const exportCanvas = document.createElement("canvas");
     exportCanvas.width = exportWidth;
@@ -80,7 +186,15 @@ export async function captureMapAsCanvas(
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(glCanvas, 0, 0, exportWidth, exportHeight);
 
-    return { canvas: exportCanvas, markerProjection, markerScaleX, markerScaleY, markerSizeScale };
+    return {
+      canvas: exportCanvas,
+      markerProjection,
+      markerScaleX,
+      markerScaleY,
+      markerSizeScale,
+      projectPoint,
+      routesRenderedInMap,
+    };
   } finally {
     exportMap.remove();
     offscreenContainer.remove();

@@ -15,7 +15,8 @@ interface ExportFabProps {
 }
 
 export default function ExportFab({ isMobile }: ExportFabProps) {
-  const { isExporting, exportPoster } = useExport();
+  const { isExporting, exportError, clearExportError, exportPoster } =
+    useExport();
   const [isOpen, setIsOpen] = useState(false);
   const [activeFormat, setActiveFormat] = useState<ExportFormat | null>(null);
   const [isTriggerVisible, setIsTriggerVisible] = useState(true);
@@ -23,9 +24,11 @@ export default function ExportFab({ isMobile }: ExportFabProps) {
   useEffect(() => {
     if (!isExporting && activeFormat) {
       setActiveFormat(null);
-      setIsOpen(false);
+      if (!exportError) {
+        setIsOpen(false);
+      }
     }
-  }, [isExporting, activeFormat]);
+  }, [isExporting, activeFormat, exportError]);
 
   useEffect(() => {
     if (!isMobile) return;
@@ -49,7 +52,19 @@ export default function ExportFab({ isMobile }: ExportFabProps) {
     };
   }, [isMobile]);
 
+  const handleOpen = () => {
+    clearExportError();
+    setIsOpen(true);
+  };
+
+  const handleClose = () => {
+    if (isExporting) return;
+    clearExportError();
+    setIsOpen(false);
+  };
+
   const runExport = (format: ExportFormat) => {
+    clearExportError();
     setActiveFormat(format);
     void exportPoster(format);
   };
@@ -65,7 +80,7 @@ export default function ExportFab({ isMobile }: ExportFabProps) {
         className={triggerClass}
         aria-label="Export poster"
         title="Export poster"
-        onClick={() => setIsOpen(true)}
+        onClick={handleOpen}
         tabIndex={isMobile && !isTriggerVisible ? -1 : 0}
         aria-hidden={isMobile && !isTriggerVisible}
       >
@@ -77,7 +92,7 @@ export default function ExportFab({ isMobile }: ExportFabProps) {
         <div
           className="export-modal-backdrop"
           role="presentation"
-          onClick={() => !isExporting && setIsOpen(false)}
+          onClick={handleClose}
         >
           <div
             className="export-modal"
@@ -91,12 +106,25 @@ export default function ExportFab({ isMobile }: ExportFabProps) {
               <button
                 type="button"
                 className="export-modal-close"
-                onClick={() => !isExporting && setIsOpen(false)}
+                onClick={handleClose}
                 aria-label="Close export options"
               >
                 <CloseIcon />
               </button>
             </div>
+            {exportError ? (
+              <div className="export-modal-error" role="alert">
+                <span>{exportError}</span>
+                <button
+                  type="button"
+                  className="export-modal-error-dismiss"
+                  onClick={clearExportError}
+                  aria-label="Dismiss export error"
+                >
+                  <CloseIcon />
+                </button>
+              </div>
+            ) : null}
             <div className="export-modal-actions">
               {FORMAT_OPTIONS.map(({ format, label }) => (
                 <button

@@ -4,6 +4,7 @@ import type {
   HillshadeMethod,
 } from "@/features/map/infrastructure/terrainDem";
 import type {
+  GoogleTerrain3dMode,
   SatelliteColorMode,
   SatelliteImagerySource,
 } from "@/features/map/infrastructure/satelliteImagery";
@@ -12,6 +13,10 @@ import {
   cloneOverlayGradients,
   type OverlayGradientsConfig,
 } from "@/features/poster/domain/overlayGradient";
+import {
+  cloneElevationProfile,
+  type ElevationProfileConfig,
+} from "@/features/poster/domain/elevationProfile";
 import { resolveDisplaySubtitle } from "@/features/location/domain/displaySubtitle";
 import type {
   MarkerDefaults,
@@ -90,6 +95,9 @@ export interface PosterForm {
   displayContinent: string;
   fontFamily: string;
   showPosterText: boolean;
+  showPosterCity: boolean;
+  showPosterCountry: boolean;
+  showPosterCoords: boolean;
   includeCredits: boolean;
   includeLandcover: boolean;
   includeBuildings: boolean;
@@ -114,6 +122,7 @@ export interface PosterForm {
   includeRoadMinorLow: boolean;
   includeRoadOutline: boolean;
   includeTerrain3d: boolean;
+  googleTerrain3dMode: GoogleTerrain3dMode;
   includeHillshade: boolean;
   terrainExaggeration: string;
   hillshadeExaggeration: string;
@@ -135,6 +144,7 @@ export interface PosterForm {
   satelliteSaturation: string;
   showMarkers: boolean;
   overlayGradients: OverlayGradientsConfig;
+  elevationProfile: ElevationProfileConfig;
   showCustomMarkers: boolean;
   showRoutes: boolean;
   colorBrightness: string;
@@ -207,6 +217,7 @@ export type PosterAction =
     }
   | { type: "SET_COLOR"; key: string; value: string }
   | { type: "SET_OVERLAY_GRADIENTS"; overlayGradients: OverlayGradientsConfig }
+  | { type: "SET_ELEVATION_PROFILE"; elevationProfile: ElevationProfileConfig }
   | { type: "SET_CUSTOM_COLORS"; colors: Record<string, string> }
   | { type: "RESET_COLORS" }
   | { type: "RESET_ACTIVE_THEME_DESIGN" }
@@ -320,6 +331,31 @@ export function posterReducer(
         }
       }
 
+      if (
+        action.name === "showPosterCity" ||
+        action.name === "showPosterCountry" ||
+        action.name === "showPosterCoords"
+      ) {
+        nextForm.showPosterText = Boolean(
+          nextForm.showPosterCity ||
+            nextForm.showPosterCountry ||
+            nextForm.showPosterCoords,
+        );
+      } else if (action.name === "showPosterText") {
+        const enabled = Boolean(action.value);
+        nextForm.showPosterCity = enabled;
+        nextForm.showPosterCountry = enabled;
+        nextForm.showPosterCoords = enabled;
+      }
+
+      if (
+        action.name === "satelliteImagerySource" &&
+        action.value === "google" &&
+        state.form.satelliteImagerySource !== "google"
+      ) {
+        nextForm.satelliteColorMode = "natural";
+      }
+
       const nextDisplayNameOverrides = { ...state.displayNameOverrides };
 
       if (action.name === "location" && typeof action.value === "string") {
@@ -381,6 +417,32 @@ export function posterReducer(
         }
       } else if (nextForm.includeTerrain3d) {
         nextForm.includePlaceNames = false;
+      }
+
+      if (
+        "showPosterCity" in action.fields ||
+        "showPosterCountry" in action.fields ||
+        "showPosterCoords" in action.fields
+      ) {
+        nextForm.showPosterText = Boolean(
+          nextForm.showPosterCity ||
+            nextForm.showPosterCountry ||
+            nextForm.showPosterCoords,
+        );
+      } else if ("showPosterText" in action.fields) {
+        const enabled = Boolean(action.fields.showPosterText);
+        nextForm.showPosterCity = enabled;
+        nextForm.showPosterCountry = enabled;
+        nextForm.showPosterCoords = enabled;
+      }
+
+      if (
+        "satelliteImagerySource" in action.fields &&
+        action.fields.satelliteImagerySource === "google" &&
+        !("satelliteColorMode" in action.fields) &&
+        state.form.satelliteImagerySource !== "google"
+      ) {
+        nextForm.satelliteColorMode = "natural";
       }
 
       const shouldSyncDisplayNames =
@@ -503,6 +565,15 @@ export function posterReducer(
         form: {
           ...state.form,
           overlayGradients: cloneOverlayGradients(action.overlayGradients),
+        },
+      };
+
+    case "SET_ELEVATION_PROFILE":
+      return {
+        ...state,
+        form: {
+          ...state.form,
+          elevationProfile: cloneElevationProfile(action.elevationProfile),
         },
       };
 
@@ -1316,9 +1387,28 @@ export function posterReducer(
       const shouldPausePlaceNames =
         Boolean(snap.form.includeTerrain3d) &&
         Boolean(snap.form.includePlaceNames);
-      const appliedForm: PosterForm = shouldPausePlaceNames
-        ? { ...snap.form, includePlaceNames: false }
-        : snap.form;
+      const showPosterCity =
+        typeof snap.form.showPosterCity === "boolean"
+          ? snap.form.showPosterCity
+          : Boolean(snap.form.showPosterText);
+      const showPosterCountry =
+        typeof snap.form.showPosterCountry === "boolean"
+          ? snap.form.showPosterCountry
+          : Boolean(snap.form.showPosterText);
+      const showPosterCoords =
+        typeof snap.form.showPosterCoords === "boolean"
+          ? snap.form.showPosterCoords
+          : Boolean(snap.form.showPosterText);
+      const appliedForm: PosterForm = {
+        ...snap.form,
+        showPosterCity,
+        showPosterCountry,
+        showPosterCoords,
+        showPosterText: Boolean(
+          showPosterCity || showPosterCountry || showPosterCoords,
+        ),
+        ...(shouldPausePlaceNames ? { includePlaceNames: false } : {}),
+      };
 
       return {
         ...state,
