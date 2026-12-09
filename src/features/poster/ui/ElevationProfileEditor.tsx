@@ -135,7 +135,7 @@ export default function ElevationProfileEditor({
 
       {!primaryRoute ? (
         <p className="overlay-gradient-mixed-note">
-          Load a GPX route in the Routes section to generate an elevation
+          Load a GPX route in the Routes section below to generate an elevation
           profile.
         </p>
       ) : null}

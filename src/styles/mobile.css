@@ -1486,23 +1486,9 @@
     .mobile-section:not(.mobile-section--layout-settings) {
     display: none;
   }
-  [data-mobile-tab="layout"] .mobile-section--layers,
-  [data-mobile-tab="layout"] .mobile-section--markers {
-    display: none;
-  }
 
   /* Layers tab: show only the layers section */
   [data-mobile-tab="layers"] .mobile-section:not(.mobile-section--layers) {
-    display: none;
-  }
-
-  /* Markers tab: show only the markers section */
-  [data-mobile-tab="markers"] .mobile-section:not(.mobile-section--markers) {
-    display: none;
-  }
-
-  /* Routes tab: show only the routes section */
-  [data-mobile-tab="routes"] .mobile-section:not(.mobile-section--routes) {
     display: none;
   }
 
@@ -1511,7 +1497,7 @@
     display: none;
   }
 
-  /* Style tab: show only the style/typography section */
+  /* Overlays tab: show only the overlays section */
   [data-mobile-tab="style"] .mobile-section:not(.mobile-section--style) {
     display: none;
   }

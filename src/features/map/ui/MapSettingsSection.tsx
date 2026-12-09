@@ -8,17 +8,24 @@ import {
   formatLayoutDimensions,
   mergeLayoutGroups,
 } from "@/features/layout/infrastructure/layoutRepository";
-import type {
-  ResolvedTheme,
-  SavedTheme,
-  ThemeColors,
-  ThemeOption,
+import {
+  DISPLAY_PALETTE_KEYS,
+  type ResolvedTheme,
+  type SavedTheme,
+  type ThemeColors,
+  type ThemeOption,
 } from "@/features/theme/domain/types";
+import { getThemeColorByPath } from "@/features/theme/domain/colorPaths";
+import { createFallbackThemeOption } from "@/features/theme/domain/colorSuggestions";
+import { normalizeHexColor } from "@/shared/utils/color";
 import LayoutCard from "@/features/layout/ui/LayoutCard";
 import LayoutGuidesSection from "@/features/layout/ui/LayoutGuidesSection";
 import CreateTemplateForm from "@/features/layout/ui/CreateTemplateForm";
+import ThemeCard from "@/features/theme/ui/ThemeCard";
 import ThemePickerView from "@/features/theme/ui/ThemePickerView";
 import ThemeDesignerPanel from "@/features/theme-designer/ui/ThemeDesignerPanel";
+import SaveThemeModal from "@/features/theme/ui/SaveThemeModal";
+import SaveChoiceModal from "@/features/theme/ui/SaveChoiceModal";
 import ConfirmModal from "@/shared/ui/ConfirmModal";
 import { AddIcon, DesignerIcon } from "@/shared/ui/Icons";
 import type {
@@ -32,36 +39,25 @@ import type {
   Layout,
   LayoutGroup,
 } from "@/features/layout/domain/types";
-import type { CustomSizeUnit } from "@/features/poster/application/posterReducer";
-
-interface MapSettingsForm {
-  theme: string;
-  layout: string;
-  width: string;
-  height: string;
-  distance: string;
-  customSizeUnit?: CustomSizeUnit;
-  includeBuildings: boolean;
-  includeWater: boolean;
-  includeWaterways?: boolean;
-  includeParks: boolean;
-  includeAeroway: boolean;
-  includeRail: boolean;
-  includeRoads: boolean;
-  includeRoadPath: boolean;
-  includeRoadMinorLow: boolean;
-  includeRoadOutline: boolean;
-}
+import type { PosterForm } from "@/features/poster/application/posterReducer";
+import { COLOR_ADJUST_DEFAULTS } from "@/features/poster/application/colorAdjustFields";
+import type { ElevationProfileConfig } from "@/features/poster/domain/elevationProfile";
+import MapDimensionFields from "./MapDimensionFields";
+import TerrainSection from "./TerrainSection";
 
 interface MapSettingsSectionProps {
+  mode: "layout" | "theme";
   activeMobileTab?: string;
-  layoutControlsSlot?: React.ReactNode;
-  form: MapSettingsForm;
-  onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  form: PosterForm;
+  onChange: (
+    event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
+  ) => void;
+  onSetField: (name: string, value: string) => void;
   onNumericFieldBlur: (event: React.FocusEvent<HTMLInputElement>) => void;
   onThemeChange: (themeId: string) => void;
   onLayoutChange: (layoutId: string) => void;
-  onCustomUnitChange?: (unit: CustomSizeUnit) => void;
+  onResetColors: () => void;
+  onElevationProfileChange: (next: ElevationProfileConfig) => void;
   selectedTheme: ResolvedTheme;
   effectiveTheme: ResolvedTheme;
   themeOptions: ThemeOption[];
@@ -72,6 +68,7 @@ interface MapSettingsSectionProps {
   savedThemes: SavedTheme[];
   deletedBuiltinThemeIds: string[];
   onAddSavedTheme: (theme: SavedTheme) => void;
+  onUpdateSavedTheme: (themeId: string, changes: Partial<SavedTheme>) => void;
   onRemoveSavedTheme: (themeId: string) => void;
   onDeleteBuiltinTheme: (themeId: string) => void;
   onSetCustomColors: (colors: Record<string, string>) => void;
@@ -91,18 +88,27 @@ interface MapSettingsSectionProps {
 }
 
 export default function MapSettingsSection({
+  mode,
   activeMobileTab,
-  layoutControlsSlot,
   form,
+  onChange,
+  onSetField,
+  onNumericFieldBlur,
   onThemeChange,
   onLayoutChange,
+  onResetColors,
+  onElevationProfileChange,
   selectedTheme,
   effectiveTheme,
   themeOptions,
   layoutGroups,
+  minPosterCm,
+  maxPosterCm,
+  customColors,
   savedThemes,
   deletedBuiltinThemeIds,
   onAddSavedTheme,
+  onUpdateSavedTheme,
   onRemoveSavedTheme,
   onDeleteBuiltinTheme,
   onSetCustomColors,
@@ -114,16 +120,20 @@ export default function MapSettingsSection({
   onMarkGeneratedThemeSaved,
   onClearThemeDesigner,
 }: MapSettingsSectionProps) {
-  const { state, dispatch } = usePosterContext();
+  const { state, dispatch, setPreviewThemeId, isThemeDesignDirty } =
+    usePosterContext();
   const {
+    dbThemes,
     isItemLocked,
     saveLayoutToDb,
     deleteLayoutFromDb,
     saveThemeToDb,
+    updateThemeInDb,
     dbLayouts,
   } = useCatalog();
   const { user, signInWithGoogle } = useAuth();
 
+  const [isThemePickerOpen, setIsThemePickerOpen] = useState(false);
   const [isThemeDesignerOpen, setIsThemeDesignerOpen] = useState(false);
   const [isTemplatePickerOpen, setIsTemplatePickerOpen] = useState(false);
   const [isCreatingTemplate, setIsCreatingTemplate] = useState(false);
@@ -132,12 +142,21 @@ export default function MapSettingsSection({
   );
   const [pendingDeleteTemplate, setPendingDeleteTemplate] =
     useState<Layout | null>(null);
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [isSaveChoiceModalOpen, setIsSaveChoiceModalOpen] = useState(false);
+  const [isLockedOverwriteConfirmOpen, setIsLockedOverwriteConfirmOpen] =
+    useState(false);
   const [authPromptMessage, setAuthPromptMessage] = useState<string | null>(
     null,
   );
   const [actionError, setActionError] = useState<string | null>(null);
 
   const layoutGroupsRef = useRef<HTMLDivElement | null>(null);
+  const themeBeforePickerRef = useRef<{
+    themeId: string;
+    customColors: Record<string, string>;
+    activeGeneratedThemeId: string | null;
+  } | null>(null);
 
   const mergedLayoutGroups = useMemo(
     () => mergeLayoutGroups(layoutGroups, state.customTemplates),
@@ -162,12 +181,87 @@ export default function MapSettingsSection({
       Number(form.height),
       form.customSizeUnit ?? "in",
     );
-  }, [form.customSizeUnit, form.height, form.layout, form.width, layoutOptions]);
+  }, [
+    form.customSizeUnit,
+    form.height,
+    form.layout,
+    form.width,
+    layoutOptions,
+  ]);
 
   const selectedLayoutDescription =
     selectedLayoutOption.id === "custom"
       ? "Your custom template."
       : selectedLayoutOption.description?.trim() || "No description available.";
+
+  const visibleThemeOptions = useMemo(() => {
+    if (deletedBuiltinThemeIds.length === 0) return themeOptions;
+    const deletedSet = new Set(deletedBuiltinThemeIds);
+    return themeOptions.filter((option) => !deletedSet.has(option.id));
+  }, [deletedBuiltinThemeIds, themeOptions]);
+
+  const activeGeneratedTheme = useMemo(
+    () =>
+      themeDesigner.activeGeneratedThemeId
+        ? (themeDesigner.generatedThemes.find(
+            (t) => t.id === themeDesigner.activeGeneratedThemeId,
+          ) ?? null)
+        : null,
+    [themeDesigner.activeGeneratedThemeId, themeDesigner.generatedThemes],
+  );
+
+  const selectedThemeOption = useMemo(() => {
+    if (activeGeneratedTheme) {
+      const palette = DISPLAY_PALETTE_KEYS.map(
+        (key) => getThemeColorByPath(activeGeneratedTheme.colors, key) || "",
+      );
+      return {
+        id: activeGeneratedTheme.id,
+        name: activeGeneratedTheme.name,
+        description: activeGeneratedTheme.description,
+        palette,
+      };
+    }
+    const matchingOption = visibleThemeOptions.find(
+      (t) => t.id === form.theme,
+    );
+    if (matchingOption) return matchingOption;
+    const matchingSaved = savedThemes.find((t) => t.id === form.theme);
+    if (matchingSaved) {
+      const palette = DISPLAY_PALETTE_KEYS.map(
+        (key) => getThemeColorByPath(matchingSaved.colors, key) || "",
+      );
+      return {
+        id: matchingSaved.id,
+        name: matchingSaved.name,
+        description: matchingSaved.description,
+        palette,
+      };
+    }
+    return createFallbackThemeOption(form.theme, selectedTheme);
+  }, [
+    activeGeneratedTheme,
+    form.theme,
+    savedThemes,
+    selectedTheme,
+    visibleThemeOptions,
+  ]);
+
+  const hasCustomColors = useMemo(
+    () =>
+      DISPLAY_PALETTE_KEYS.some((key) => {
+        const override = normalizeHexColor(customColors[key]);
+        if (!override) return false;
+        const original = normalizeHexColor(
+          getThemeColorByPath(selectedTheme, key),
+        );
+        return override !== original;
+      }),
+    [customColors, selectedTheme],
+  );
+
+  const isOnSavedTheme = savedThemes.some((t) => t.id === form.theme);
+  const isOnDbTheme = dbThemes.some((t) => t.id === form.theme);
 
   useEffect(() => {
     if (activeMobileTab && activeMobileTab !== "layout") {
@@ -175,6 +269,7 @@ export default function MapSettingsSection({
       setIsCreatingTemplate(false);
     }
     if (activeMobileTab && activeMobileTab !== "theme") {
+      setIsThemePickerOpen(false);
       setIsThemeDesignerOpen(false);
     }
   }, [activeMobileTab]);
@@ -214,10 +309,9 @@ export default function MapSettingsSection({
       .replace(/[^a-z0-9]+/g, "_")
       .replace(/^_+|_+$/g, "")
       .slice(0, 48);
-    const id =
-      slug
-        ? `${slug}_${Math.random().toString(36).slice(2, 6)}`
-        : `saved-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const id = slug
+      ? `${slug}_${Math.random().toString(36).slice(2, 6)}`
+      : `saved-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     if (user) {
       setActionError(null);
@@ -248,6 +342,144 @@ export default function MapSettingsSection({
     onMarkGeneratedThemeSaved(generatedTheme.id, id);
   }
 
+  function buildSuggestedThemeName(): string {
+    const baseName = (
+      selectedThemeOption.name ||
+      selectedTheme.name ||
+      "Theme"
+    ).trim();
+    const now = new Date();
+    const pad = (n: number, width = 2) => String(n).padStart(width, "0");
+    const stamp =
+      `${now.getFullYear()}` +
+      `${pad(now.getMonth() + 1)}` +
+      `${pad(now.getDate())}` +
+      `${pad(now.getHours())}` +
+      `${pad(now.getMinutes())}` +
+      `${pad(now.getSeconds())}`;
+    return `${baseName}-${stamp}`;
+  }
+
+  function buildThemeColorsSnapshot(): ThemeColors {
+    const primaryRoute = state.routes[0] ?? state.routeDefaults;
+    const routeColor = normalizeHexColor(primaryRoute?.color) || "";
+    const routeOutlineColor = primaryRoute?.outlineEnabled
+      ? normalizeHexColor(primaryRoute.outlineColor) || ""
+      : "";
+    const hillshadeShadow =
+      normalizeHexColor(state.form.hillshadeShadowColor) || "";
+    const hillshadeHighlight =
+      normalizeHexColor(state.form.hillshadeHighlightColor) || "";
+
+    return {
+      ui: { ...effectiveTheme.ui },
+      map: {
+        ...effectiveTheme.map,
+        roads: { ...effectiveTheme.map.roads },
+      },
+      ...(routeColor || routeOutlineColor
+        ? {
+            route: {
+              ...(routeColor ? { color: routeColor } : {}),
+              ...(routeOutlineColor
+                ? { outlineColor: routeOutlineColor }
+                : {}),
+            },
+          }
+        : {}),
+      ...(hillshadeShadow || hillshadeHighlight
+        ? {
+            hillshade: {
+              ...(hillshadeShadow ? { shadow: hillshadeShadow } : {}),
+              ...(hillshadeHighlight ? { highlight: hillshadeHighlight } : {}),
+            },
+          }
+        : {}),
+    };
+  }
+
+  function handleOpenSaveThemeModal() {
+    setActionError(null);
+    if (!user) {
+      setAuthPromptMessage(
+        "Sign in with Google to save or update themes in the database.",
+      );
+      return;
+    }
+    if (isOnSavedTheme || isOnDbTheme) {
+      setIsSaveChoiceModalOpen(true);
+      return;
+    }
+    setIsSaveModalOpen(true);
+  }
+
+  async function executeOverwriteTheme(confirmLocked: boolean) {
+    const colorsSnapshot = buildThemeColorsSnapshot();
+    setActionError(null);
+    try {
+      if (isOnDbTheme) {
+        await updateThemeInDb(
+          form.theme,
+          { colors: colorsSnapshot },
+          confirmLocked,
+        );
+      } else {
+        onUpdateSavedTheme(form.theme, {
+          colors: colorsSnapshot,
+          savedAt: new Date().toISOString(),
+        });
+      }
+      onResetColors();
+      dispatch({ type: "SET_FORM_FIELDS", fields: COLOR_ADJUST_DEFAULTS });
+      setIsSaveChoiceModalOpen(false);
+      setIsLockedOverwriteConfirmOpen(false);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not update theme.",
+      );
+    }
+  }
+
+  function handleChooseSaveOverwrite() {
+    if (isOnDbTheme && isItemLocked("themes", form.theme)) {
+      setIsSaveChoiceModalOpen(false);
+      setIsLockedOverwriteConfirmOpen(true);
+      return;
+    }
+    void executeOverwriteTheme(false);
+  }
+
+  async function handleConfirmSaveTheme(name: string, description: string) {
+    const colorsSnapshot = buildThemeColorsSnapshot();
+    const slug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 48);
+    const uniqueSuffix = Math.random().toString(36).slice(2, 6);
+    const id =
+      slug && !dbThemes.some((t) => t.id === slug)
+        ? slug
+        : `${slug || "theme"}_${uniqueSuffix}`;
+    setActionError(null);
+    try {
+      const saved = await saveThemeToDb({
+        id,
+        name,
+        description,
+        colors: colorsSnapshot,
+      });
+      onThemeChange(saved.id);
+      onResetColors();
+      dispatch({ type: "SET_FORM_FIELDS", fields: COLOR_ADJUST_DEFAULTS });
+      setIsSaveModalOpen(false);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not save theme.",
+      );
+    }
+  }
+
   function handleRequestLoadTemplate(layoutOption: Layout) {
     if (layoutOption.id === form.layout) {
       setIsTemplatePickerOpen(false);
@@ -266,7 +498,9 @@ export default function MapSettingsSection({
 
   async function handleCreateCustomTemplate(template: CustomTemplate) {
     if (!user) {
-      setAuthPromptMessage("Sign in with Google to save new layouts to the database.");
+      setAuthPromptMessage(
+        "Sign in with Google to save new layouts to the database.",
+      );
       return;
     }
     setActionError(null);
@@ -299,12 +533,17 @@ export default function MapSettingsSection({
     if (inDb) {
       if (!user) {
         setPendingDeleteTemplate(null);
-        setAuthPromptMessage("Sign in with Google to delete layouts from the database.");
+        setAuthPromptMessage(
+          "Sign in with Google to delete layouts from the database.",
+        );
         return;
       }
       setActionError(null);
       try {
-        await deleteLayoutFromDb(templateId, isItemLocked("layouts", templateId));
+        await deleteLayoutFromDb(
+          templateId,
+          isItemLocked("layouts", templateId),
+        );
       } catch (err) {
         setActionError(
           err instanceof Error ? err.message : "Could not delete layout.",
@@ -318,6 +557,43 @@ export default function MapSettingsSection({
     }
     dispatch({ type: "REMOVE_CUSTOM_TEMPLATE", templateId });
     setPendingDeleteTemplate(null);
+  }
+
+  function handleOpenThemePicker() {
+    themeBeforePickerRef.current = {
+      themeId: form.theme,
+      customColors: { ...customColors },
+      activeGeneratedThemeId: themeDesigner.activeGeneratedThemeId,
+    };
+    setIsThemeDesignerOpen(false);
+    setIsThemePickerOpen(true);
+  }
+
+  function handleDoneThemePicker() {
+    setPreviewThemeId(null);
+    themeBeforePickerRef.current = null;
+    setIsThemeDesignerOpen(false);
+    setIsThemePickerOpen(false);
+  }
+
+  function handleCancelThemePicker() {
+    setPreviewThemeId(null);
+    const snapshot = themeBeforePickerRef.current;
+    themeBeforePickerRef.current = null;
+    if (snapshot) {
+      if (form.theme !== snapshot.themeId) {
+        onThemeChange(snapshot.themeId);
+        onSetCustomColors(snapshot.customColors);
+      }
+      if (
+        themeDesigner.activeGeneratedThemeId !==
+        snapshot.activeGeneratedThemeId
+      ) {
+        onSelectGeneratedTheme(snapshot.activeGeneratedThemeId);
+      }
+    }
+    setIsThemeDesignerOpen(false);
+    setIsThemePickerOpen(false);
   }
 
   function handleOpenTemplatePicker() {
@@ -334,54 +610,274 @@ export default function MapSettingsSection({
 
   return (
     <section className="panel-block">
-      <div className="map-settings-theme-part">
-        {isThemeDesignerOpen ? (
-          <ThemeDesignerPanel
-            session={themeDesigner}
-            savedThemes={savedThemes}
-            currentMapTheme={effectiveTheme}
-            onClose={() => setIsThemeDesignerOpen(false)}
-            onAddUserMessage={onAddDesignerMessage}
-            onAddAssistantResponse={onAddDesignerResponse}
-            onAddAiRouteOverlay={onAddAiRouteOverlay}
-            onSelectGeneratedTheme={onSelectGeneratedTheme}
-            onSaveGeneratedTheme={handleSaveGeneratedTheme}
-            onClearSession={onClearThemeDesigner}
-          />
-        ) : (
-          <>
-            <h2>Theme</h2>
-
-            <div className="theme-designer-launch-row">
-              <button
-                type="button"
-                className="theme-designer-launch-btn"
-                onClick={() => setIsThemeDesignerOpen(true)}
-              >
-                <DesignerIcon aria-hidden="true" />
-                <span>
-                  Theme Designer
-                  {generatedThemeCount > 0 ? ` · ${generatedThemeCount}` : ""}
-                </span>
-              </button>
-            </div>
-
-            <ThemePickerView
-              isActive={activeMobileTab === "theme"}
-              themeId={form.theme}
-              selectedTheme={selectedTheme}
-              themeOptions={themeOptions}
+      {mode === "theme" ? (
+        <div className="map-settings-theme-part">
+          {isThemeDesignerOpen ? (
+            <ThemeDesignerPanel
+              session={themeDesigner}
               savedThemes={savedThemes}
-              deletedBuiltinThemeIds={deletedBuiltinThemeIds}
-              themeDesigner={themeDesigner}
-              onThemeChange={onThemeChange}
-              onRemoveSavedTheme={onRemoveSavedTheme}
-              onDeleteBuiltinTheme={onDeleteBuiltinTheme}
-              onSetCustomColors={onSetCustomColors}
+              currentMapTheme={effectiveTheme}
+              onClose={() => setIsThemeDesignerOpen(false)}
+              onAddUserMessage={onAddDesignerMessage}
+              onAddAssistantResponse={onAddDesignerResponse}
+              onAddAiRouteOverlay={onAddAiRouteOverlay}
+              onSelectGeneratedTheme={onSelectGeneratedTheme}
+              onSaveGeneratedTheme={handleSaveGeneratedTheme}
+              onClearSession={onClearThemeDesigner}
             />
-          </>
-        )}
-      </div>
+          ) : isThemePickerOpen ? (
+            <>
+              <div className="template-picker-header">
+                <div className="layout-summary-copy">
+                  <p className="section-summary-label">THEME</p>
+                </div>
+                <div className="theme-picker-header-actions">
+                  <button
+                    type="button"
+                    className="theme-picker-cancel-btn"
+                    onClick={handleCancelThemePicker}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="theme-edit-done-btn"
+                    onClick={handleDoneThemePicker}
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+
+              <div className="theme-designer-launch-row">
+                <button
+                  type="button"
+                  className="theme-designer-launch-btn"
+                  onClick={() => setIsThemeDesignerOpen(true)}
+                >
+                  <DesignerIcon aria-hidden="true" />
+                  <span>
+                    Theme Designer
+                    {generatedThemeCount > 0 ? ` · ${generatedThemeCount}` : ""}
+                  </span>
+                </button>
+              </div>
+
+              <ThemePickerView
+                isActive={activeMobileTab === "theme" && isThemePickerOpen}
+                themeId={form.theme}
+                selectedTheme={selectedTheme}
+                themeOptions={themeOptions}
+                savedThemes={savedThemes}
+                deletedBuiltinThemeIds={deletedBuiltinThemeIds}
+                themeDesigner={themeDesigner}
+                onThemeChange={onThemeChange}
+                onRemoveSavedTheme={onRemoveSavedTheme}
+                onDeleteBuiltinTheme={onDeleteBuiltinTheme}
+                onSetCustomColors={onSetCustomColors}
+              />
+            </>
+          ) : (
+            <>
+              {actionError ? (
+                <p className="routes-section__error" role="alert">
+                  {actionError}
+                </p>
+              ) : null}
+
+              <div className="design-color-editor-header map-style-theme-header">
+                <p className="section-summary-label">THEME</p>
+                <div className="theme-edit-actions">
+                  <button
+                    type="button"
+                    className="theme-save-btn"
+                    onClick={handleOpenSaveThemeModal}
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className="theme-reset-all-btn"
+                    onClick={onResetColors}
+                    disabled={!hasCustomColors}
+                  >
+                    Reset All
+                  </button>
+                </div>
+              </div>
+
+              <div className="template-current-card-wrap map-style-current-theme-wrap">
+                <ThemeCard
+                  themeOption={selectedThemeOption}
+                  isSelected
+                  outlineState={isThemeDesignDirty ? "red" : "green"}
+                  isLocked={isItemLocked("themes", selectedThemeOption.id)}
+                  onClick={handleOpenThemePicker}
+                  title="Click to browse and switch themes"
+                />
+                <p className="template-current-description">
+                  {selectedThemeOption.description?.trim() ||
+                    "Click to browse and switch themes."}
+                </p>
+              </div>
+
+              <div className="terrain-layers-group map-style-units-block">
+                <h3 className="map-details-subtitle">Units</h3>
+                <div
+                  className="overlay-gradient-tabs elevation-profile-unit-tabs"
+                  role="tablist"
+                  aria-label="Distance and elevation units"
+                >
+                  {(["ft", "m"] as const).map((unit) => {
+                    const isSelected = form.elevationProfile.unit === unit;
+                    return (
+                      <button
+                        key={unit}
+                        type="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        className={`overlay-gradient-tab${isSelected ? " is-active" : ""}`}
+                        onClick={() =>
+                          onElevationProfileChange({
+                            ...form.elevationProfile,
+                            unit,
+                          })
+                        }
+                      >
+                        <span>
+                          {unit === "ft" ? "Feet (ft)" : "Meters (m)"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <TerrainSection
+                form={form}
+                effectiveTheme={effectiveTheme}
+                onChange={onChange}
+                onSetField={onSetField}
+              />
+            </>
+          )}
+        </div>
+      ) : null}
+
+      {mode === "layout" ? (
+        <div className="map-settings-layout-part">
+          <h2>Layout</h2>
+
+          {actionError ? (
+            <p className="routes-section__error" role="alert">
+              {actionError}
+            </p>
+          ) : null}
+
+          {isTemplatePickerOpen ? (
+            isCreatingTemplate ? (
+              <CreateTemplateForm
+                layoutGroups={mergedLayoutGroups}
+                existingTemplateIds={existingTemplateIds}
+                onCreateTemplate={(template) =>
+                  void handleCreateCustomTemplate(template)
+                }
+                onCancel={() => setIsCreatingTemplate(false)}
+              />
+            ) : (
+              <>
+                <div className="template-picker-header">
+                  <div className="layout-summary-copy">
+                    <p className="section-summary-label">TEMPLATE</p>
+                    <p className="theme-interaction-hint">
+                      Double-click a template to load
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="theme-edit-done-btn"
+                    onClick={handleCloseTemplatePicker}
+                  >
+                    Done
+                  </button>
+                </div>
+
+                <div className="layout-inline-groups" ref={layoutGroupsRef}>
+                  {mergedLayoutGroups.map((group) => (
+                    <section key={group.id} className="layout-inline-group">
+                      <h3>{group.name}</h3>
+                      <div className="layout-inline-list card-scroll-list">
+                        {group.options.map((layoutOption) => (
+                          <LayoutCard
+                            key={layoutOption.id}
+                            layoutOption={layoutOption}
+                            isSelected={layoutOption.id === form.layout}
+                            onDoubleClick={() =>
+                              handleRequestLoadTemplate(layoutOption)
+                            }
+                            onDelete={
+                              layoutOption.isCustom
+                                ? () => setPendingDeleteTemplate(layoutOption)
+                                : undefined
+                            }
+                            title={
+                              layoutOption.id === form.layout
+                                ? `${layoutOption.name} (active)`
+                                : `Double-click to load ${layoutOption.name}`
+                            }
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+
+                <div className="template-picker-create-row">
+                  <button
+                    type="button"
+                    className="create-template-submit-btn"
+                    onClick={() => setIsCreatingTemplate(true)}
+                  >
+                    <AddIcon aria-hidden="true" />
+                    <span>CREATE NEW TEMPLATE</span>
+                  </button>
+                </div>
+              </>
+            )
+          ) : (
+            <>
+              <p className="section-summary-label">TEMPLATE</p>
+
+              <div className="template-current-card-wrap">
+                <LayoutCard
+                  layoutOption={selectedLayoutOption}
+                  isSelected
+                  onClick={handleOpenTemplatePicker}
+                />
+                <p className="template-current-description">
+                  {selectedLayoutDescription}
+                </p>
+              </div>
+
+              <LayoutGuidesSection />
+
+              <div className="map-details-section">
+                <h3 className="map-details-subtitle">Map Details</h3>
+                <div className="map-details-card">
+                  <MapDimensionFields
+                    form={form}
+                    minPosterCm={minPosterCm}
+                    maxPosterCm={maxPosterCm}
+                    onChange={onChange}
+                    onNumericFieldBlur={onNumericFieldBlur}
+                    showSizeFields={false}
+                  />
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
 
       {pendingLoadTemplate ? (
         <ConfirmModal
@@ -418,6 +914,45 @@ export default function MapSettingsSection({
         />
       ) : null}
 
+      {isSaveChoiceModalOpen ? (
+        <SaveChoiceModal
+          themeName={selectedThemeOption.name}
+          onSave={handleChooseSaveOverwrite}
+          onSaveAsCopy={() => {
+            setIsSaveChoiceModalOpen(false);
+            setIsSaveModalOpen(true);
+          }}
+          onCancel={() => setIsSaveChoiceModalOpen(false)}
+        />
+      ) : null}
+
+      {isSaveModalOpen ? (
+        <SaveThemeModal
+          suggestedName={buildSuggestedThemeName()}
+          suggestedDescription={selectedThemeOption.description ?? ""}
+          existingNames={[
+            ...dbThemes.map((t) => t.name),
+            ...savedThemes.map((t) => t.name),
+          ]}
+          onConfirm={(name, description) =>
+            void handleConfirmSaveTheme(name, description)
+          }
+          onCancel={() => setIsSaveModalOpen(false)}
+        />
+      ) : null}
+
+      {isLockedOverwriteConfirmOpen ? (
+        <ConfirmModal
+          title="Locked Theme — Confirm Overwrite"
+          message={`"${selectedThemeOption.name}" is LOCKED to protect against accidental changes.\n\nConfirm overwriting its colors in the database?`}
+          confirmLabel="Overwrite Locked Theme"
+          cancelLabel="Cancel"
+          destructive
+          onConfirm={() => void executeOverwriteTheme(true)}
+          onCancel={() => setIsLockedOverwriteConfirmOpen(false)}
+        />
+      ) : null}
+
       {authPromptMessage ? (
         <ConfirmModal
           title="Sign in required"
@@ -431,109 +966,6 @@ export default function MapSettingsSection({
           onCancel={() => setAuthPromptMessage(null)}
         />
       ) : null}
-
-      <div className="map-settings-layout-part">
-        <h2>Layout</h2>
-
-        {actionError ? (
-          <p className="routes-section__error" role="alert">
-            {actionError}
-          </p>
-        ) : null}
-
-        {isTemplatePickerOpen ? (
-          isCreatingTemplate ? (
-            <CreateTemplateForm
-              layoutGroups={mergedLayoutGroups}
-              existingTemplateIds={existingTemplateIds}
-              onCreateTemplate={(template) =>
-                void handleCreateCustomTemplate(template)
-              }
-              onCancel={() => setIsCreatingTemplate(false)}
-            />
-          ) : (
-            <>
-              <div className="template-picker-header">
-                <div className="layout-summary-copy">
-                  <p className="section-summary-label">TEMPLATE</p>
-                  <p className="theme-interaction-hint">
-                    Double-click a template to load
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="theme-edit-done-btn"
-                  onClick={handleCloseTemplatePicker}
-                >
-                  Done
-                </button>
-              </div>
-
-              <div className="layout-inline-groups" ref={layoutGroupsRef}>
-                {mergedLayoutGroups.map((group) => (
-                  <section key={group.id} className="layout-inline-group">
-                    <h3>{group.name}</h3>
-                    <div className="layout-inline-list card-scroll-list">
-                      {group.options.map((layoutOption) => (
-                        <LayoutCard
-                          key={layoutOption.id}
-                          layoutOption={layoutOption}
-                          isSelected={layoutOption.id === form.layout}
-                          onDoubleClick={() =>
-                            handleRequestLoadTemplate(layoutOption)
-                          }
-                          onDelete={
-                            layoutOption.isCustom
-                              ? () => setPendingDeleteTemplate(layoutOption)
-                              : undefined
-                          }
-                          title={
-                            layoutOption.id === form.layout
-                              ? `${layoutOption.name} (active)`
-                              : `Double-click to load ${layoutOption.name}`
-                          }
-                        />
-                      ))}
-                    </div>
-                  </section>
-                ))}
-              </div>
-
-              <div className="template-picker-create-row">
-                <button
-                  type="button"
-                  className="create-template-submit-btn"
-                  onClick={() => setIsCreatingTemplate(true)}
-                >
-                  <AddIcon aria-hidden="true" />
-                  <span>CREATE NEW TEMPLATE</span>
-                </button>
-              </div>
-            </>
-          )
-        ) : (
-          <>
-            <p className="section-summary-label">TEMPLATE</p>
-
-            <div className="template-current-card-wrap">
-              <LayoutCard
-                layoutOption={selectedLayoutOption}
-                isSelected
-                onClick={handleOpenTemplatePicker}
-              />
-              <p className="template-current-description">
-                {selectedLayoutDescription}
-              </p>
-            </div>
-
-            {layoutControlsSlot ? (
-              <div className="layout-controls-slot">{layoutControlsSlot}</div>
-            ) : null}
-
-            <LayoutGuidesSection />
-          </>
-        )}
-      </div>
     </section>
   );
 }

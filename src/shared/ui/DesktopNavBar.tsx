@@ -3,8 +3,6 @@ import {
   ThemeIcon,
   LayoutIcon,
   LayersIcon,
-  MarkersIcon,
-  RouteIcon,
   DesignIcon,
   ColorIcon,
   SettingsIcon,
@@ -19,12 +17,10 @@ const tabs: {
   Icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: "layout", label: "Layout", Icon: LayoutIcon },
-  { id: "theme", label: "Theme", Icon: ThemeIcon },
-  { id: "style", label: "Design", Icon: DesignIcon },
+  { id: "theme", label: "Map Style", Icon: ThemeIcon },
+  { id: "style", label: "Overlays", Icon: DesignIcon },
   { id: "color", label: "Color", Icon: ColorIcon },
   { id: "layers", label: "Layers", Icon: LayersIcon },
-  { id: "markers", label: "Markers", Icon: MarkersIcon },
-  { id: "routes", label: "Routes", Icon: RouteIcon },
   { id: "presets", label: "Products", Icon: PresetsIcon },
   { id: "db", label: "DB", Icon: DatabaseIcon },
 ];

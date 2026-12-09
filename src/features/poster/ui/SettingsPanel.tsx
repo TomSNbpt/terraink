@@ -12,19 +12,14 @@ import LocationSection from "@/features/location/ui/LocationSection";
 import MapSettingsSection from "@/features/map/ui/MapSettingsSection";
 import SettingsSection from "@/features/settings/ui/SettingsSection";
 import LayersSection from "@/features/map/ui/LayersSection";
-import MarkersSection from "@/features/markers/ui/MarkersSection";
-import RoutesSection from "@/features/routes/ui/RoutesSection";
 import PresetsSection from "@/features/presets/ui/PresetsSection";
-import TypographySection from "@/features/poster/ui/TypographySection";
-import DesignSection from "@/features/poster/ui/DesignSection";
+import OverlaysSection from "@/features/poster/ui/OverlaysSection";
 import ColorSection from "@/features/poster/ui/ColorSection";
 import {
   LocationIcon,
   ThemeIcon,
   LayoutIcon,
   LayersIcon,
-  MarkersIcon,
-  RouteIcon,
   PresetsIcon,
   DesignIcon,
   ColorIcon,
@@ -51,8 +46,6 @@ type SectionId =
   | "style"
   | "color"
   | "layers"
-  | "markers"
-  | "routes"
   | "presets";
 
 const accordionSections: {
@@ -62,12 +55,10 @@ const accordionSections: {
 }[] = [
   { id: "location", label: "Location", Icon: LocationIcon },
   { id: "layout", label: "Layout", Icon: LayoutIcon },
-  { id: "theme", label: "Theme", Icon: ThemeIcon },
-  { id: "style", label: "Design", Icon: DesignIcon },
+  { id: "theme", label: "Map Style", Icon: ThemeIcon },
+  { id: "style", label: "Overlays", Icon: DesignIcon },
   { id: "color", label: "Color", Icon: ColorIcon },
   { id: "layers", label: "Layers", Icon: LayersIcon },
-  { id: "markers", label: "Markers", Icon: MarkersIcon },
-  { id: "routes", label: "Routes", Icon: RouteIcon },
   { id: "presets", label: "Products", Icon: PresetsIcon },
 ];
 
@@ -94,7 +85,6 @@ export default function SettingsPanel({
     handleNumericFieldBlur,
     handleThemeChange,
     handleLayoutChange,
-    handleCustomSizeUnitChange,
     handleColorChange,
     handleResetColors,
     handleSetCustomColors,
@@ -272,48 +262,23 @@ export default function SettingsPanel({
         >
           <div className="accordion-body-inner">
             <MapSettingsSection
+              mode="layout"
               activeMobileTab={mobileTab ?? activeTab}
-              layoutControlsSlot={
-                <TypographySection
-                  form={state.form}
-                  effectiveTheme={effectiveTheme}
-                  routes={state.routes}
-                  onChange={handleChange}
-                  onPosterTextScaleChange={(scale) =>
-                    dispatch({
-                      type: "SET_FIELD",
-                      name: "posterTextScale",
-                      value: String(scale),
-                    })
-                  }
-                  onPosterTextStrokeColorChange={(color) =>
-                    dispatch({
-                      type: "SET_FIELD",
-                      name: "posterTextStrokeColor",
-                      value: color,
-                    })
-                  }
-                  onOverlayGradientsChange={(overlayGradients) =>
-                    dispatch({
-                      type: "SET_OVERLAY_GRADIENTS",
-                      overlayGradients,
-                    })
-                  }
-                  onElevationProfileChange={(elevationProfile) =>
-                    dispatch({
-                      type: "SET_ELEVATION_PROFILE",
-                      elevationProfile,
-                    })
-                  }
-                  fontOptions={FONT_OPTIONS}
-                />
-              }
               form={state.form}
               onChange={handleChange}
+              onSetField={(name, value) =>
+                dispatch({ type: "SET_FIELD", name, value })
+              }
               onNumericFieldBlur={handleNumericFieldBlur}
               onThemeChange={handleThemeChange}
               onLayoutChange={handleLayoutChange}
-              onCustomUnitChange={handleCustomSizeUnitChange}
+              onResetColors={handleResetColors}
+              onElevationProfileChange={(elevationProfile) =>
+                dispatch({
+                  type: "SET_ELEVATION_PROFILE",
+                  elevationProfile,
+                })
+              }
               selectedTheme={selectedTheme}
               effectiveTheme={effectiveTheme}
               themeOptions={reactiveThemeOptions}
@@ -324,6 +289,7 @@ export default function SettingsPanel({
               savedThemes={state.savedThemes}
               deletedBuiltinThemeIds={state.deletedBuiltinThemeIds}
               onAddSavedTheme={handleAddSavedTheme}
+              onUpdateSavedTheme={handleUpdateSavedTheme}
               onRemoveSavedTheme={handleRemoveSavedTheme}
               onDeleteBuiltinTheme={handleDeleteBuiltinTheme}
               onSetCustomColors={handleSetCustomColors}
@@ -354,13 +320,23 @@ export default function SettingsPanel({
         >
           <div className="accordion-body-inner">
             <MapSettingsSection
+              mode="theme"
               activeMobileTab={mobileTab ?? activeTab}
               form={state.form}
               onChange={handleChange}
+              onSetField={(name, value) =>
+                dispatch({ type: "SET_FIELD", name, value })
+              }
               onNumericFieldBlur={handleNumericFieldBlur}
               onThemeChange={handleThemeChange}
               onLayoutChange={handleLayoutChange}
-              onCustomUnitChange={handleCustomSizeUnitChange}
+              onResetColors={handleResetColors}
+              onElevationProfileChange={(elevationProfile) =>
+                dispatch({
+                  type: "SET_ELEVATION_PROFILE",
+                  elevationProfile,
+                })
+              }
               selectedTheme={selectedTheme}
               effectiveTheme={effectiveTheme}
               themeOptions={reactiveThemeOptions}
@@ -371,6 +347,7 @@ export default function SettingsPanel({
               savedThemes={state.savedThemes}
               deletedBuiltinThemeIds={state.deletedBuiltinThemeIds}
               onAddSavedTheme={handleAddSavedTheme}
+              onUpdateSavedTheme={handleUpdateSavedTheme}
               onRemoveSavedTheme={handleRemoveSavedTheme}
               onDeleteBuiltinTheme={handleDeleteBuiltinTheme}
               onSetCustomColors={handleSetCustomColors}
@@ -400,24 +377,41 @@ export default function SettingsPanel({
           className={`accordion-body${openSections.has("style") ? " is-open" : ""}`}
         >
           <div className="accordion-body-inner">
-            <DesignSection
-              activeTab={mobileTab ?? activeTab}
-              themeId={state.form.theme}
+            <OverlaysSection
+              form={state.form}
               selectedTheme={selectedTheme}
               effectiveTheme={effectiveTheme}
-              themeOptions={reactiveThemeOptions}
-              deletedBuiltinThemeIds={state.deletedBuiltinThemeIds}
-              savedThemes={state.savedThemes}
               customColors={state.customColors}
-              onThemeChange={handleThemeChange}
+              routes={state.routes}
+              onChange={handleChange}
               onColorChange={handleColorChange}
-              onResetColors={handleResetColors}
-              onAddSavedTheme={handleAddSavedTheme}
-              onUpdateSavedTheme={handleUpdateSavedTheme}
-              onRemoveSavedTheme={handleRemoveSavedTheme}
-              onDeleteBuiltinTheme={handleDeleteBuiltinTheme}
-              onSetCustomColors={handleSetCustomColors}
-              themeDesigner={state.themeDesigner}
+              onPosterTextScaleChange={(scale) =>
+                dispatch({
+                  type: "SET_FIELD",
+                  name: "posterTextScale",
+                  value: String(scale),
+                })
+              }
+              onPosterTextStrokeColorChange={(color) =>
+                dispatch({
+                  type: "SET_FIELD",
+                  name: "posterTextStrokeColor",
+                  value: color,
+                })
+              }
+              onOverlayGradientsChange={(overlayGradients) =>
+                dispatch({
+                  type: "SET_OVERLAY_GRADIENTS",
+                  overlayGradients,
+                })
+              }
+              onElevationProfileChange={(elevationProfile) =>
+                dispatch({
+                  type: "SET_ELEVATION_PROFILE",
+                  elevationProfile,
+                })
+              }
+              fontOptions={FONT_OPTIONS}
             />
           </div>
         </div>
@@ -458,53 +452,11 @@ export default function SettingsPanel({
           <div className="accordion-body-inner">
             <LayersSection
               form={state.form}
-              effectiveTheme={effectiveTheme}
+              selectedTheme={selectedTheme}
+              customColors={state.customColors}
               onChange={handleChange}
-              onSetField={(name, value) =>
-                dispatch({ type: "SET_FIELD", name, value })
-              }
-              minPosterCm={MIN_POSTER_CM}
-              maxPosterCm={MAX_POSTER_CM}
-              onNumericFieldBlur={handleNumericFieldBlur}
+              onColorChange={handleColorChange}
             />
-          </div>
-        </div>
-      </div>
-
-      <div
-        className={`mobile-section mobile-section--markers accordion-item${openSections.has("markers") ? " accordion-item--open" : ""}`}
-      >
-        <AccordionHeader
-          sectionId="markers"
-          label={accordionSections[6].label}
-          Icon={accordionSections[6].Icon}
-          isOpen={openSections.has("markers")}
-          onToggle={toggleSection}
-        />
-        <div
-          className={`accordion-body${openSections.has("markers") ? " is-open" : ""}`}
-        >
-          <div className="accordion-body-inner">
-            <MarkersSection />
-          </div>
-        </div>
-      </div>
-
-      <div
-        className={`mobile-section mobile-section--routes accordion-item${openSections.has("routes") ? " accordion-item--open" : ""}`}
-      >
-        <AccordionHeader
-          sectionId="routes"
-          label={accordionSections[7].label}
-          Icon={accordionSections[7].Icon}
-          isOpen={openSections.has("routes")}
-          onToggle={toggleSection}
-        />
-        <div
-          className={`accordion-body${openSections.has("routes") ? " is-open" : ""}`}
-        >
-          <div className="accordion-body-inner">
-            <RoutesSection />
           </div>
         </div>
       </div>
@@ -514,8 +466,8 @@ export default function SettingsPanel({
       >
         <AccordionHeader
           sectionId="presets"
-          label={accordionSections[8].label}
-          Icon={accordionSections[8].Icon}
+          label={accordionSections[6].label}
+          Icon={accordionSections[6].Icon}
           isOpen={openSections.has("presets")}
           onToggle={toggleSection}
         />
