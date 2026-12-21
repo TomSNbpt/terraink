@@ -35,6 +35,7 @@ import {
   shouldUseThinkingLow,
 } from "./server/geminiModels.ts";
 import { createDbRouter } from "./server/dbRoutes.ts";
+import { fetchBathymetryTerrariumPng } from "./server/bathymetryTiles.ts";
 import { findGpxRouteXmlByLookup } from "./src/db/catalog.ts";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1189,6 +1190,51 @@ async function startServer() {
         res.status(200).send(buffer);
       } catch (error) {
         console.warn(`[elevation] Tile fetch failed (${z}/${x}/${y}):`, error);
+        res.status(502).end();
+      }
+    },
+  );
+
+  app.get(
+    "/api/elevation/bathymetry/:z/:x/:yFile",
+    async (req: Request, res: Response) => {
+      const z = String(req.params.z ?? "");
+      const x = String(req.params.x ?? "");
+      const yFile = String(req.params.yFile ?? "");
+      const y = yFile.endsWith(".png") ? yFile.slice(0, -4) : "";
+
+      const zNum = Number(z);
+      const xNum = Number(x);
+      const yNum = Number(y);
+      const maxCoord = zNum >= 0 && zNum <= 15 ? 1 << zNum : 0;
+
+      if (
+        !OPENFREEMAP_TILE_INT_RE.test(z) ||
+        !OPENFREEMAP_TILE_INT_RE.test(x) ||
+        !OPENFREEMAP_TILE_INT_RE.test(y) ||
+        zNum < 0 ||
+        zNum > 15 ||
+        xNum < 0 ||
+        xNum >= maxCoord ||
+        yNum < 0 ||
+        yNum >= maxCoord
+      ) {
+        res.status(400).send("Invalid bathymetry tile coordinates");
+        return;
+      }
+
+      try {
+        const png = await fetchBathymetryTerrariumPng(zNum, xNum, yNum);
+        if (!png) {
+          res.status(502).end();
+          return;
+        }
+        res.setHeader("Content-Type", "image/png");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "public, max-age=604800, immutable");
+        res.status(200).send(png);
+      } catch (error) {
+        console.warn(`[bathymetry] Tile fetch failed (${z}/${x}/${y}):`, error);
         res.status(502).end();
       }
     },

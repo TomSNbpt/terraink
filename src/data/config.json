@@ -1196,6 +1196,33 @@
           "outline": "#F7F6F0"
         }
       }
+    },
+    "boston_light": {
+      "name": "Boston - Light",
+      "description": "Warm cream land, muted Atlantic steel-blue water, soft blue-gray road network, and B.A.A. navy & gold accents — adjusted for Printful matte poster",
+      "routeColor": "#F0C239",
+      "ui": {
+        "bg": "#F2EFE9",
+        "text": "#122B54"
+      },
+      "map": {
+        "land": "#F2EFE9",
+        "landcover": "#EAE6DE",
+        "water": "#6088AC",
+        "waterway": "#6088AC",
+        "parks": "#DFE4DC",
+        "buildings": "#E2DED5",
+        "aeroway": "#E6E2D9",
+        "rail": "#7E93AB",
+        "roads": {
+          "major": "#7D95B2",
+          "minor_high": "#99AEC6",
+          "minor_mid": "#B4C4D6",
+          "minor_low": "#CBD6E2",
+          "path": "#D8E0E8",
+          "outline": "#F2EFE9"
+        }
+      }
     }
   },
   "layouts": {

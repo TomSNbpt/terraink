@@ -756,6 +756,7 @@ export default function MapSettingsSection({
               <TerrainSection
                 form={form}
                 effectiveTheme={effectiveTheme}
+                unit={form.elevationProfile.unit}
                 onChange={onChange}
                 onSetField={onSetField}
               />

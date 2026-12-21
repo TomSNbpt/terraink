@@ -6471,6 +6471,21 @@ button.color-section-reset-btn:not(:disabled):focus-visible {
   font-size: 0.82rem;
 }
 
+.papercut-ramp-preview {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid rgba(151, 183, 207, 0.28);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.papercut-ramp-step {
+  display: block;
+  height: 100%;
+}
+
 .terrain-color-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

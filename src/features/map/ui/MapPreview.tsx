@@ -16,6 +16,10 @@ import {
   TERRAIN_DEM_SOURCE_ID,
 } from "@/features/map/infrastructure/terrainDem";
 import { SATELLITE_SOURCE_ID } from "@/features/map/infrastructure/satelliteImagery";
+import {
+  PAPERCUT_BATHY_SOURCE_ID,
+  PAPERCUT_SOURCE_ID,
+} from "@/features/map/infrastructure/papercutTerrain";
 import { ROUTE_3D_SOURCE_ID } from "@/features/routes/infrastructure/maplibre3dRoutes";
 
 const TERRAIN_SOURCE_IDS = new Set<string>([
@@ -23,6 +27,8 @@ const TERRAIN_SOURCE_IDS = new Set<string>([
   TERRAIN_3D_SOURCE_ID,
   TERRAIN_CONTOUR_SOURCE_ID,
   SATELLITE_SOURCE_ID,
+  PAPERCUT_SOURCE_ID,
+  PAPERCUT_BATHY_SOURCE_ID,
   ROUTE_3D_SOURCE_ID,
 ]);
 

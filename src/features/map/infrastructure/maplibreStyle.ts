@@ -36,6 +36,27 @@ import {
   type SatelliteColorMode,
   type SatelliteImagerySource,
 } from "@/features/map/infrastructure/satelliteImagery";
+import {
+  DEFAULT_PAPERCUT_BATHY_PALETTE,
+  DEFAULT_PAPERCUT_PALETTE,
+  PAPERCUT_BATHY_LAYER_ID,
+  PAPERCUT_BATHY_SOURCE_ID,
+  PAPERCUT_LAYER_ID,
+  PAPERCUT_MAX_ZOOM,
+  PAPERCUT_SOURCE_ID,
+  getPapercutBathyTileUrl,
+  getPapercutTileUrl,
+  normalizePapercutBathyMaxDepth,
+  normalizePapercutBathyMinDepth,
+  normalizePapercutBathyPalette,
+  normalizePapercutPalette,
+  normalizePapercutPaperGrain,
+  normalizePapercutShadowDepth,
+  normalizePapercutSmoothing,
+  normalizePapercutSteps,
+  type PapercutBathyPalette,
+  type PapercutPalette,
+} from "@/features/map/infrastructure/papercutTerrain";
 import { clamp } from "@/shared/geo/math";
 import { blendHex, normalizeHexColor } from "@/shared/utils/color";
 import type { SourceSpecification, StyleSpecification } from "maplibre-gl";
@@ -392,6 +413,24 @@ export function generateMapStyle(
     satelliteSimplification?: number;
     satelliteColorBands?: number;
     satelliteSaturation?: number;
+    includePapercut?: boolean;
+    papercutPalette?: PapercutPalette;
+    papercutSteps?: number;
+    papercutSmoothing?: number;
+    papercutShadowDepth?: number;
+    papercutPaperGrain?: number;
+    papercutLowColor?: string;
+    papercutHighColor?: string;
+    includePapercutBathy?: boolean;
+    papercutBathyPalette?: PapercutBathyPalette;
+    papercutBathySteps?: number;
+    papercutBathySmoothing?: number;
+    papercutBathyShadowDepth?: number;
+    papercutBathyPaperGrain?: number;
+    papercutBathyMinDepth?: number;
+    papercutBathyMaxDepth?: number | null;
+    papercutBathyShallowColor?: string;
+    papercutBathyDeepColor?: string;
     includePlaceNames?: boolean;
     placeNameDetail?: number;
     placeNamesPolitical?: boolean;
@@ -494,6 +533,47 @@ export function generateMapStyle(
     -1,
     1,
   );
+  const includePapercut = options?.includePapercut ?? false;
+  const papercutPalette = normalizePapercutPalette(
+    options?.papercutPalette ?? DEFAULT_PAPERCUT_PALETTE,
+  );
+  const papercutSteps = normalizePapercutSteps(options?.papercutSteps);
+  const papercutSmoothing = normalizePapercutSmoothing(
+    options?.papercutSmoothing,
+  );
+  const papercutShadowDepth = normalizePapercutShadowDepth(
+    options?.papercutShadowDepth,
+  );
+  const papercutPaperGrain = normalizePapercutPaperGrain(
+    options?.papercutPaperGrain,
+  );
+  const papercutLowColor = options?.papercutLowColor ?? "";
+  const papercutHighColor = options?.papercutHighColor ?? "";
+  const includePapercutBathy = options?.includePapercutBathy ?? false;
+  const papercutBathyPalette = normalizePapercutBathyPalette(
+    options?.papercutBathyPalette ?? DEFAULT_PAPERCUT_BATHY_PALETTE,
+  );
+  const papercutBathySteps = normalizePapercutSteps(
+    options?.papercutBathySteps,
+  );
+  const papercutBathySmoothing = normalizePapercutSmoothing(
+    options?.papercutBathySmoothing,
+  );
+  const papercutBathyShadowDepth = normalizePapercutShadowDepth(
+    options?.papercutBathyShadowDepth,
+  );
+  const papercutBathyPaperGrain = normalizePapercutPaperGrain(
+    options?.papercutBathyPaperGrain,
+  );
+  const papercutBathyMinDepth = normalizePapercutBathyMinDepth(
+    options?.papercutBathyMinDepth,
+  );
+  const papercutBathyMaxDepth = normalizePapercutBathyMaxDepth(
+    options?.papercutBathyMaxDepth,
+  );
+  const papercutBathyShallowColor = options?.papercutBathyShallowColor ?? "";
+  const papercutBathyDeepColor = options?.papercutBathyDeepColor ?? "";
+  const replacesBaseLand = includeSatelliteLand || includePapercut;
   const includePlaceNames =
     (options?.includePlaceNames ?? false) && !includeTerrain3d;
   const placeNameDetail = normalizePlaceNameDetail(options?.placeNameDetail);
@@ -690,6 +770,49 @@ export function generateMapStyle(
     };
   }
 
+  if (includePapercut) {
+    sources[PAPERCUT_SOURCE_ID] = {
+      type: "raster",
+      tiles: [
+        getPapercutTileUrl({
+          theme,
+          palette: papercutPalette,
+          steps: papercutSteps,
+          smoothing: papercutSmoothing,
+          shadowDepth: papercutShadowDepth,
+          paperGrain: papercutPaperGrain,
+          lowColor: papercutLowColor,
+          highColor: papercutHighColor,
+          exaggeration: terrainExaggeration,
+        }),
+      ],
+      tileSize: 256,
+      maxzoom: PAPERCUT_MAX_ZOOM,
+    };
+  }
+
+  if (includePapercutBathy) {
+    sources[PAPERCUT_BATHY_SOURCE_ID] = {
+      type: "raster",
+      tiles: [
+        getPapercutBathyTileUrl({
+          theme,
+          palette: papercutBathyPalette,
+          steps: papercutBathySteps,
+          smoothing: papercutBathySmoothing,
+          shadowDepth: papercutBathyShadowDepth,
+          paperGrain: papercutBathyPaperGrain,
+          minDepthMeters: papercutBathyMinDepth,
+          maxDepthMeters: papercutBathyMaxDepth,
+          shallowColor: papercutBathyShallowColor,
+          deepColor: papercutBathyDeepColor,
+        }),
+      ],
+      tileSize: 256,
+      maxzoom: PAPERCUT_MAX_ZOOM,
+    };
+  }
+
   const hillshadePaint: Record<string, unknown> =
     hillshadeMethod === "multidirectional"
       ? {
@@ -769,9 +892,27 @@ export function generateMapStyle(
           ]
         : []),
 
+      // Optional Papercut terrain replaces landcover/parks with layered hand-cut
+      // paper elevation strata, drop shadows, and paper grain underneath water & roads.
+      ...(includePapercut
+        ? [
+            {
+              id: PAPERCUT_LAYER_ID,
+              source: PAPERCUT_SOURCE_ID,
+              type: "raster" as const,
+              layout: { visibility: "visible" as const },
+              paint: {
+                "raster-opacity": 1,
+                "raster-opacity-transition": { duration: 0 },
+                "raster-resampling": "linear" as const,
+              },
+            },
+          ]
+        : []),
+
       // Landcover (forests, grass, farmland, etc.) drawn first so parks and
       // water can paint over it where they overlap. Ignored when satellite
-      // land coloring is active so forest/rock detail remains unobstructed.
+      // land coloring or papercut terrain is active.
       {
         id: "landcover",
         source: SOURCE_ID,
@@ -779,7 +920,7 @@ export function generateMapStyle(
         type: "fill" as const,
         layout: {
           visibility:
-            includeLandcover && !includeSatelliteLand
+            includeLandcover && !replacesBaseLand
               ? ("visible" as const)
               : ("none" as const),
         },
@@ -798,7 +939,7 @@ export function generateMapStyle(
         type: "fill" as const,
         layout: {
           visibility:
-            includeParks && !includeSatelliteLand
+            includeParks && !replacesBaseLand
               ? ("visible" as const)
               : ("none" as const),
         },
@@ -866,6 +1007,25 @@ export function generateMapStyle(
         layout: { visibility: includeWater ? ("visible" as const) : ("none" as const) },
         paint: { "fill-color": theme.map.water },
       },
+
+      // Optional Papercut bathymetry overlays ocean depth strata with coastline
+      // drop shadows above base water while staying transparent on land & inland lakes.
+      ...(includePapercutBathy
+        ? [
+            {
+              id: PAPERCUT_BATHY_LAYER_ID,
+              source: PAPERCUT_BATHY_SOURCE_ID,
+              type: "raster" as const,
+              layout: { visibility: "visible" as const },
+              paint: {
+                "raster-opacity": 1,
+                "raster-opacity-transition": { duration: 0 },
+                "raster-resampling": "linear" as const,
+              },
+            },
+          ]
+        : []),
+
       {
         id: "waterway",
         source: SOURCE_ID,

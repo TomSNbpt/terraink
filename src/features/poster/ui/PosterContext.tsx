@@ -60,6 +60,25 @@ import {
   DEFAULT_SATELLITE_SEAMLESS_COLOR,
   DEFAULT_SATELLITE_SIMPLIFICATION,
 } from "@/features/map/infrastructure/satelliteImagery";
+import {
+  DEFAULT_PAPERCUT_BATHY_AUTO_FIT,
+  DEFAULT_PAPERCUT_BATHY_DEEP_COLOR,
+  DEFAULT_PAPERCUT_BATHY_MIN_DEPTH,
+  DEFAULT_PAPERCUT_BATHY_PALETTE,
+  DEFAULT_PAPERCUT_BATHY_PAPER_GRAIN,
+  DEFAULT_PAPERCUT_BATHY_SHADOW_DEPTH,
+  DEFAULT_PAPERCUT_BATHY_SHALLOW_COLOR,
+  DEFAULT_PAPERCUT_BATHY_SMOOTHING,
+  DEFAULT_PAPERCUT_BATHY_STEPS,
+  DEFAULT_PAPERCUT_HIGH_COLOR,
+  DEFAULT_PAPERCUT_LOW_COLOR,
+  DEFAULT_PAPERCUT_PALETTE,
+  DEFAULT_PAPERCUT_PAPER_GRAIN,
+  DEFAULT_PAPERCUT_SHADOW_DEPTH,
+  DEFAULT_PAPERCUT_SMOOTHING,
+  DEFAULT_PAPERCUT_STEPS,
+  sampleViewportBathymetryMaxDepth,
+} from "@/features/map/infrastructure/papercutTerrain";
 import { MAP_MAX_PITCH } from "@/features/map/infrastructure/constants";
 import type { StyleSpecification } from "maplibre-gl";
 import type { MapInstanceRef } from "@/features/map/domain/types";
@@ -198,6 +217,24 @@ export const DEFAULT_FORM: PosterForm = {
   satelliteSimplification: DEFAULT_SATELLITE_SIMPLIFICATION,
   satelliteColorBands: DEFAULT_SATELLITE_COLOR_BANDS,
   satelliteSaturation: DEFAULT_SATELLITE_SATURATION,
+  includePapercut: false,
+  papercutPalette: DEFAULT_PAPERCUT_PALETTE,
+  papercutSteps: DEFAULT_PAPERCUT_STEPS,
+  papercutSmoothing: DEFAULT_PAPERCUT_SMOOTHING,
+  papercutShadowDepth: DEFAULT_PAPERCUT_SHADOW_DEPTH,
+  papercutPaperGrain: DEFAULT_PAPERCUT_PAPER_GRAIN,
+  papercutLowColor: DEFAULT_PAPERCUT_LOW_COLOR,
+  papercutHighColor: DEFAULT_PAPERCUT_HIGH_COLOR,
+  includePapercutBathy: false,
+  papercutBathyAutoFit: DEFAULT_PAPERCUT_BATHY_AUTO_FIT,
+  papercutBathyPalette: DEFAULT_PAPERCUT_BATHY_PALETTE,
+  papercutBathySteps: DEFAULT_PAPERCUT_BATHY_STEPS,
+  papercutBathySmoothing: DEFAULT_PAPERCUT_BATHY_SMOOTHING,
+  papercutBathyShadowDepth: DEFAULT_PAPERCUT_BATHY_SHADOW_DEPTH,
+  papercutBathyPaperGrain: DEFAULT_PAPERCUT_BATHY_PAPER_GRAIN,
+  papercutBathyMinDepth: DEFAULT_PAPERCUT_BATHY_MIN_DEPTH,
+  papercutBathyShallowColor: DEFAULT_PAPERCUT_BATHY_SHALLOW_COLOR,
+  papercutBathyDeepColor: DEFAULT_PAPERCUT_BATHY_DEEP_COLOR,
   showMarkers: true,
   overlayGradients: cloneOverlayGradients(DEFAULT_OVERLAY_GRADIENTS),
   elevationProfile: cloneElevationProfile(DEFAULT_ELEVATION_PROFILE),
@@ -351,6 +388,10 @@ export function PosterProvider({ children }: { children: ReactNode }) {
     buildInitialState,
   );
   const [previewThemeId, setPreviewThemeId] = useState<string | null>(null);
+  const [bathyViewportMaxDepth, setBathyViewportMaxDepth] = useState<
+    number | null
+  >(null);
+  const bathyViewportMaxDepthRef = useRef<number | null>(null);
   const mapRef = useRef(null) as MapInstanceRef;
   const lastSyncedMarkerThemeColorRef = useRef<string | null>(null);
   const lastMarkerPresetSeqRef = useRef<number>(state.presetLoadSeq);
@@ -605,6 +646,88 @@ export function PosterProvider({ children }: { children: ReactNode }) {
     saveUserDefaults(state.userDefaults);
   }, [state.userDefaults]);
 
+  useEffect(() => {
+    if (!state.form.includePapercutBathy || !state.form.papercutBathyAutoFit) {
+      bathyViewportMaxDepthRef.current = null;
+      setBathyViewportMaxDepth(null);
+      return;
+    }
+
+    const lat = Number(state.form.latitude);
+    const lon = Number(state.form.longitude);
+    const distance = Number(state.form.distance);
+    const widthCm = Number(state.form.width);
+    const heightCm = Number(state.form.height);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      !Number.isFinite(distance) ||
+      distance <= 0
+    ) {
+      return;
+    }
+
+    const aspect =
+      Number.isFinite(widthCm) &&
+      widthCm > 0 &&
+      Number.isFinite(heightCm) &&
+      heightCm > 0
+        ? heightCm / widthCm
+        : 1;
+    const halfWidthM = distance;
+    const halfHeightM = distance * aspect;
+    const metersPerDegLat = 111_320;
+    const cosLat = Math.max(0.05, Math.cos((lat * Math.PI) / 180));
+    const dLon = halfWidthM / (metersPerDegLat * cosLat);
+    const dLat = halfHeightM / metersPerDegLat;
+    const bounds = {
+      west: Math.max(-180, lon - dLon),
+      east: Math.min(180, lon + dLon),
+      south: Math.max(-85, Math.min(85, lat - dLat)),
+      north: Math.max(-85, Math.min(85, lat + dLat)),
+    };
+
+    const abortController = new AbortController();
+    const delayMs = bathyViewportMaxDepthRef.current === null ? 0 : 160;
+    const timer = window.setTimeout(() => {
+      void sampleViewportBathymetryMaxDepth(bounds, abortController)
+        .then((sampled) => {
+          if (abortController.signal.aborted) return;
+          setBathyViewportMaxDepth((prev) => {
+            if (sampled === null) {
+              bathyViewportMaxDepthRef.current = null;
+              return null;
+            }
+            if (
+              prev !== null &&
+              (Math.abs(sampled - prev) < 0.5 ||
+                Math.abs(sampled - prev) / Math.max(1, prev) < 0.03)
+            ) {
+              return prev;
+            }
+            bathyViewportMaxDepthRef.current = sampled;
+            return sampled;
+          });
+        })
+        .catch(() => {
+          // Ignore transient sampling/abort failures.
+        });
+    }, delayMs);
+
+    return () => {
+      window.clearTimeout(timer);
+      abortController.abort();
+    };
+  }, [
+    state.form.includePapercutBathy,
+    state.form.papercutBathyAutoFit,
+    state.form.latitude,
+    state.form.longitude,
+    state.form.distance,
+    state.form.width,
+    state.form.height,
+  ]);
+
   const mapStyle = useMemo(
     () =>
       generateMapStyle(effectiveTheme, {
@@ -650,6 +773,26 @@ export function PosterProvider({ children }: { children: ReactNode }) {
         satelliteSimplification: Number(state.form.satelliteSimplification),
         satelliteColorBands: Number(state.form.satelliteColorBands),
         satelliteSaturation: Number(state.form.satelliteSaturation),
+        includePapercut: state.form.includePapercut,
+        papercutPalette: state.form.papercutPalette,
+        papercutSteps: Number(state.form.papercutSteps),
+        papercutSmoothing: Number(state.form.papercutSmoothing),
+        papercutShadowDepth: Number(state.form.papercutShadowDepth),
+        papercutPaperGrain: Number(state.form.papercutPaperGrain),
+        papercutLowColor: state.form.papercutLowColor,
+        papercutHighColor: state.form.papercutHighColor,
+        includePapercutBathy: state.form.includePapercutBathy,
+        papercutBathyPalette: state.form.papercutBathyPalette,
+        papercutBathySteps: Number(state.form.papercutBathySteps),
+        papercutBathySmoothing: Number(state.form.papercutBathySmoothing),
+        papercutBathyShadowDepth: Number(state.form.papercutBathyShadowDepth),
+        papercutBathyPaperGrain: Number(state.form.papercutBathyPaperGrain),
+        papercutBathyMinDepth: Number(state.form.papercutBathyMinDepth),
+        papercutBathyMaxDepth: state.form.papercutBathyAutoFit
+          ? bathyViewportMaxDepth
+          : null,
+        papercutBathyShallowColor: state.form.papercutBathyShallowColor,
+        papercutBathyDeepColor: state.form.papercutBathyDeepColor,
         distanceMeters: Number(state.form.distance),
       }),
     [
@@ -696,6 +839,25 @@ export function PosterProvider({ children }: { children: ReactNode }) {
       state.form.satelliteSimplification,
       state.form.satelliteColorBands,
       state.form.satelliteSaturation,
+      state.form.includePapercut,
+      state.form.papercutPalette,
+      state.form.papercutSteps,
+      state.form.papercutSmoothing,
+      state.form.papercutShadowDepth,
+      state.form.papercutPaperGrain,
+      state.form.papercutLowColor,
+      state.form.papercutHighColor,
+      state.form.includePapercutBathy,
+      state.form.papercutBathyAutoFit,
+      bathyViewportMaxDepth,
+      state.form.papercutBathyPalette,
+      state.form.papercutBathySteps,
+      state.form.papercutBathySmoothing,
+      state.form.papercutBathyShadowDepth,
+      state.form.papercutBathyPaperGrain,
+      state.form.papercutBathyMinDepth,
+      state.form.papercutBathyShallowColor,
+      state.form.papercutBathyDeepColor,
       state.form.distance,
     ],
   );
@@ -745,6 +907,26 @@ export function PosterProvider({ children }: { children: ReactNode }) {
       satelliteSimplification: Number(state.form.satelliteSimplification),
       satelliteColorBands: Number(state.form.satelliteColorBands),
       satelliteSaturation: Number(state.form.satelliteSaturation),
+      includePapercut: state.form.includePapercut,
+      papercutPalette: state.form.papercutPalette,
+      papercutSteps: Number(state.form.papercutSteps),
+      papercutSmoothing: Number(state.form.papercutSmoothing),
+      papercutShadowDepth: Number(state.form.papercutShadowDepth),
+      papercutPaperGrain: Number(state.form.papercutPaperGrain),
+      papercutLowColor: state.form.papercutLowColor,
+      papercutHighColor: state.form.papercutHighColor,
+      includePapercutBathy: state.form.includePapercutBathy,
+      papercutBathyPalette: state.form.papercutBathyPalette,
+      papercutBathySteps: Number(state.form.papercutBathySteps),
+      papercutBathySmoothing: Number(state.form.papercutBathySmoothing),
+      papercutBathyShadowDepth: Number(state.form.papercutBathyShadowDepth),
+      papercutBathyPaperGrain: Number(state.form.papercutBathyPaperGrain),
+      papercutBathyMinDepth: Number(state.form.papercutBathyMinDepth),
+      papercutBathyMaxDepth: state.form.papercutBathyAutoFit
+        ? bathyViewportMaxDepth
+        : null,
+      papercutBathyShallowColor: state.form.papercutBathyShallowColor,
+      papercutBathyDeepColor: state.form.papercutBathyDeepColor,
       distanceMeters: Number(state.form.distance),
     });
   }, [
@@ -792,6 +974,25 @@ export function PosterProvider({ children }: { children: ReactNode }) {
     state.form.satelliteSimplification,
     state.form.satelliteColorBands,
     state.form.satelliteSaturation,
+    state.form.includePapercut,
+    state.form.papercutPalette,
+    state.form.papercutSteps,
+    state.form.papercutSmoothing,
+    state.form.papercutShadowDepth,
+    state.form.papercutPaperGrain,
+    state.form.papercutLowColor,
+    state.form.papercutHighColor,
+    state.form.includePapercutBathy,
+    state.form.papercutBathyAutoFit,
+    bathyViewportMaxDepth,
+    state.form.papercutBathyPalette,
+    state.form.papercutBathySteps,
+    state.form.papercutBathySmoothing,
+    state.form.papercutBathyShadowDepth,
+    state.form.papercutBathyPaperGrain,
+    state.form.papercutBathyMinDepth,
+    state.form.papercutBathyShallowColor,
+    state.form.papercutBathyDeepColor,
     state.form.distance,
   ]);
 

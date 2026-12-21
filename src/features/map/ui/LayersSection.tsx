@@ -39,6 +39,7 @@ interface LayerForm {
   includeRoadOutline: boolean;
   includeTerrain3d: boolean;
   includeSatelliteLand: boolean;
+  includePapercut: boolean;
 }
 
 interface LayersSectionProps {
@@ -78,11 +79,12 @@ export default function LayersSection({
   // Close the active color picker if its owning layer gets turned off
   useEffect(() => {
     if (!activeColorKey) return;
+    const baseLandReplaced = form.includeSatelliteLand || form.includePapercut;
     const disabledMap: Partial<Record<ThemeColorKey, boolean>> = {
-      "map.landcover": !form.includeLandcover || form.includeSatelliteLand,
+      "map.landcover": !form.includeLandcover || baseLandReplaced,
       "map.water": !form.includeWater,
       "map.waterway": !form.includeWaterways,
-      "map.parks": !form.includeParks || form.includeSatelliteLand,
+      "map.parks": !form.includeParks || baseLandReplaced,
       "map.buildings": !form.includeBuildings,
       "map.aeroway": !form.includeAeroway,
       "map.rail": !form.includeRail,
@@ -101,6 +103,7 @@ export default function LayersSection({
     form.includeAeroway,
     form.includeBuildings,
     form.includeLandcover,
+    form.includePapercut,
     form.includeParks,
     form.includeRail,
     form.includeRoadMinorLow,
@@ -293,9 +296,15 @@ export default function LayersSection({
           toggleName: "includeLandcover",
           checked: Boolean(form.includeLandcover),
           colorKey: "map.landcover",
-          disabled: Boolean(form.includeSatelliteLand),
-          disabledTitle: "Ignored while satellite land coloring is active",
-          suffix: form.includeSatelliteLand ? " (satellite)" : "",
+          disabled: Boolean(form.includeSatelliteLand || form.includePapercut),
+          disabledTitle: form.includePapercut
+            ? "Ignored while papercut terrain is active"
+            : "Ignored while satellite land coloring is active",
+          suffix: form.includePapercut
+            ? " (papercut)"
+            : form.includeSatelliteLand
+              ? " (satellite)"
+              : "",
         })}
 
         {renderToggleColorRow({
@@ -317,9 +326,15 @@ export default function LayersSection({
           toggleName: "includeParks",
           checked: Boolean(form.includeParks),
           colorKey: "map.parks",
-          disabled: Boolean(form.includeSatelliteLand),
-          disabledTitle: "Ignored while satellite land coloring is active",
-          suffix: form.includeSatelliteLand ? " (satellite)" : "",
+          disabled: Boolean(form.includeSatelliteLand || form.includePapercut),
+          disabledTitle: form.includePapercut
+            ? "Ignored while papercut terrain is active"
+            : "Ignored while satellite land coloring is active",
+          suffix: form.includePapercut
+            ? " (papercut)"
+            : form.includeSatelliteLand
+              ? " (satellite)"
+              : "",
         })}
 
         {renderToggleColorRow({

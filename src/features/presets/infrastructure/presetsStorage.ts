@@ -43,6 +43,15 @@ import {
   normalizeSatelliteSimplification,
 } from "@/features/map/infrastructure/satelliteImagery";
 import {
+  normalizePapercutBathyMinDepth,
+  normalizePapercutBathyPalette,
+  normalizePapercutPalette,
+  normalizePapercutPaperGrain,
+  normalizePapercutShadowDepth,
+  normalizePapercutSmoothing,
+  normalizePapercutSteps,
+} from "@/features/map/infrastructure/papercutTerrain";
+import {
   normalizePlaceNameDetail,
   normalizePoliticalBoundaryDetail,
   normalizeRoadPathStyle,
@@ -366,6 +375,109 @@ function normalizeSnapshot(
             normalizeSatelliteSaturation(rawForm.satelliteSaturation),
           ),
         }
+      : {}),
+    ...(typeof rawForm.includePapercut === "boolean"
+      ? { includePapercut: rawForm.includePapercut }
+      : {}),
+    ...(typeof rawForm.papercutPalette === "string"
+      ? {
+          papercutPalette: normalizePapercutPalette(rawForm.papercutPalette),
+        }
+      : {}),
+    ...(typeof rawForm.papercutSteps === "string" ||
+    typeof rawForm.papercutSteps === "number"
+      ? {
+          papercutSteps: String(normalizePapercutSteps(rawForm.papercutSteps)),
+        }
+      : {}),
+    ...(typeof rawForm.papercutSmoothing === "string" ||
+    typeof rawForm.papercutSmoothing === "number"
+      ? {
+          papercutSmoothing: String(
+            normalizePapercutSmoothing(rawForm.papercutSmoothing),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.papercutShadowDepth === "string" ||
+    typeof rawForm.papercutShadowDepth === "number"
+      ? {
+          papercutShadowDepth: String(
+            normalizePapercutShadowDepth(rawForm.papercutShadowDepth),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.papercutPaperGrain === "string" ||
+    typeof rawForm.papercutPaperGrain === "number"
+      ? {
+          papercutPaperGrain: String(
+            normalizePapercutPaperGrain(rawForm.papercutPaperGrain),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.papercutLowColor === "string"
+      ? { papercutLowColor: rawForm.papercutLowColor }
+      : {}),
+    ...(typeof rawForm.papercutHighColor === "string"
+      ? { papercutHighColor: rawForm.papercutHighColor }
+      : {}),
+    ...(typeof rawForm.includePapercutBathy === "boolean"
+      ? { includePapercutBathy: rawForm.includePapercutBathy }
+      : {}),
+    ...(typeof rawForm.papercutBathyAutoFit === "boolean"
+      ? { papercutBathyAutoFit: rawForm.papercutBathyAutoFit }
+      : {}),
+    ...(typeof rawForm.papercutBathyPalette === "string"
+      ? {
+          papercutBathyPalette: normalizePapercutBathyPalette(
+            rawForm.papercutBathyPalette,
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.papercutBathySteps === "string" ||
+    typeof rawForm.papercutBathySteps === "number"
+      ? {
+          papercutBathySteps: String(
+            normalizePapercutSteps(rawForm.papercutBathySteps),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.papercutBathySmoothing === "string" ||
+    typeof rawForm.papercutBathySmoothing === "number"
+      ? {
+          papercutBathySmoothing: String(
+            normalizePapercutSmoothing(rawForm.papercutBathySmoothing),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.papercutBathyShadowDepth === "string" ||
+    typeof rawForm.papercutBathyShadowDepth === "number"
+      ? {
+          papercutBathyShadowDepth: String(
+            normalizePapercutShadowDepth(rawForm.papercutBathyShadowDepth),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.papercutBathyPaperGrain === "string" ||
+    typeof rawForm.papercutBathyPaperGrain === "number"
+      ? {
+          papercutBathyPaperGrain: String(
+            normalizePapercutPaperGrain(rawForm.papercutBathyPaperGrain),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.papercutBathyMinDepth === "string" ||
+    typeof rawForm.papercutBathyMinDepth === "number"
+      ? {
+          papercutBathyMinDepth: String(
+            normalizePapercutBathyMinDepth(rawForm.papercutBathyMinDepth),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.papercutBathyShallowColor === "string"
+      ? { papercutBathyShallowColor: rawForm.papercutBathyShallowColor }
+      : {}),
+    ...(typeof rawForm.papercutBathyDeepColor === "string"
+      ? { papercutBathyDeepColor: rawForm.papercutBathyDeepColor }
       : {}),
     ...(typeof rawForm.showMarkers === "boolean"
       ? { showMarkers: rawForm.showMarkers }

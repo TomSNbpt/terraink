@@ -8,6 +8,10 @@ import type {
   SatelliteColorMode,
   SatelliteImagerySource,
 } from "@/features/map/infrastructure/satelliteImagery";
+import type {
+  PapercutBathyPalette,
+  PapercutPalette,
+} from "@/features/map/infrastructure/papercutTerrain";
 import type { RoadPathStyle } from "@/features/map/infrastructure/maplibreStyle";
 import {
   cloneOverlayGradients,
@@ -153,6 +157,24 @@ export interface PosterForm {
   satelliteSimplification: string;
   satelliteColorBands: string;
   satelliteSaturation: string;
+  includePapercut: boolean;
+  papercutPalette: PapercutPalette;
+  papercutSteps: string;
+  papercutSmoothing: string;
+  papercutShadowDepth: string;
+  papercutPaperGrain: string;
+  papercutLowColor: string;
+  papercutHighColor: string;
+  includePapercutBathy: boolean;
+  papercutBathyAutoFit: boolean;
+  papercutBathyPalette: PapercutBathyPalette;
+  papercutBathySteps: string;
+  papercutBathySmoothing: string;
+  papercutBathyShadowDepth: string;
+  papercutBathyPaperGrain: string;
+  papercutBathyMinDepth: string;
+  papercutBathyShallowColor: string;
+  papercutBathyDeepColor: string;
   showMarkers: boolean;
   overlayGradients: OverlayGradientsConfig;
   elevationProfile: ElevationProfileConfig;
@@ -373,6 +395,15 @@ export function posterReducer(
         state.form.satelliteImagerySource !== "google"
       ) {
         nextForm.satelliteColorMode = "natural";
+      }
+
+      if (action.name === "includePapercut" && Boolean(action.value)) {
+        nextForm.includeSatelliteLand = false;
+      } else if (
+        action.name === "includeSatelliteLand" &&
+        Boolean(action.value)
+      ) {
+        nextForm.includePapercut = false;
       }
 
       const nextDisplayNameOverrides = { ...state.displayNameOverrides };

@@ -382,6 +382,9 @@ export function syncThemesFromDatabase(
       description: item.description,
       ui: isObject(rawColors.ui) ? rawColors.ui : {},
       map: isObject(rawColors.map) ? rawColors.map : {},
+      ...(typeof rawColors.routeColor === "string"
+        ? { routeColor: rawColors.routeColor }
+        : {}),
       ...(isObject(rawColors.route) ? { route: rawColors.route } : {}),
       ...(isObject(rawColors.hillshade)
         ? { hillshade: rawColors.hillshade }
@@ -414,6 +417,9 @@ export function upsertThemeInRepository(item: {
     description: item.description,
     ui: isObject(rawColors.ui) ? rawColors.ui : {},
     map: isObject(rawColors.map) ? rawColors.map : {},
+    ...(typeof rawColors.routeColor === "string"
+      ? { routeColor: rawColors.routeColor }
+      : {}),
     ...(isObject(rawColors.route) ? { route: rawColors.route } : {}),
     ...(isObject(rawColors.hillshade)
       ? { hillshade: rawColors.hillshade }

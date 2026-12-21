@@ -134,7 +134,7 @@ export function applyTerrainElevationCurve(
   return elevationMeters * base * Math.pow(1 + elevationMeters / 350, beta);
 }
 
-function resolveTerrariumTileUrl(): string {
+export function resolveTerrariumTileUrl(): string {
   if (typeof window !== "undefined" && window.location?.origin) {
     return `${window.location.origin}/api/elevation/terrarium/{z}/{x}/{y}.png`;
   }
@@ -177,7 +177,7 @@ const contourManagers = new Map<
 >();
 let protocolsRegistered = false;
 
-async function fetchRawTerrariumTileByUrl(
+export async function fetchRawTerrariumTileByUrl(
   url: string,
   _abortController?: AbortController,
 ): Promise<{ data: Blob; cacheControl?: string; expires?: string }> {
@@ -219,7 +219,7 @@ async function fetchRawTerrariumTileByUrl(
   };
 }
 
-async function decodeBlobToImageData(blob: Blob): Promise<ImageData> {
+export async function decodeBlobToImageData(blob: Blob): Promise<ImageData> {
   const bitmap = await createImageBitmap(blob);
   try {
     const { width, height } = bitmap;
@@ -245,7 +245,7 @@ async function decodeBlobToImageData(blob: Blob): Promise<ImageData> {
   }
 }
 
-async function encodeImageDataToPngBuffer(
+export async function encodeImageDataToPngBuffer(
   imageData: ImageData,
 ): Promise<ArrayBuffer> {
   if (typeof OffscreenCanvas !== "undefined") {
