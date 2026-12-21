@@ -89,7 +89,7 @@ interface GeneratedThemeProposal {
   colors: ThemeColorsPayload;
 }
 
-const THEME_DESIGNER_SYSTEM_INSTRUCTION = `You are Terraink's AI Cartographic Theme & Route Designer.
+const THEME_DESIGNER_SYSTEM_INSTRUCTION = `You are TomMap's AI Cartographic Theme & Route Designer.
 Your job is to help users:
 (A) Design print-ready map poster color themes inspired by races, marathons, trails, cities, parks, events, or moods (e.g. "Chicago Marathon", "Vermont Long Trail", "Boston Marathon", "Appalachian Autumn"), AND
 (B) Research and add official race courses, marathons, bike routes, or hiking trails as GPX-style route overlays on the map when requested (e.g. "add an overlay for the Chicago Marathon", "plot the Vermont Long Trail", or "Chicago Marathon theme and route overlay").
@@ -737,7 +737,7 @@ async function fetchUpstreamWithRetry(
         signal: controller.signal,
         headers: {
           Accept: "*/*",
-          "User-Agent": "Terraink/0.4 (+https://openfreemap.org)",
+          "User-Agent": "TomMap/1.0 (+https://openfreemap.org)",
         },
       });
       clearTimeout(timer);
@@ -979,38 +979,6 @@ function writeFileAtomic(targetPath: string, content: string): void {
     }
     throw error;
   }
-}
-
-function isTrustedWorkspaceWriteRequest(req: Request): boolean {
-  const requestedWith = String(req.headers["x-requested-with"] ?? "")
-    .trim()
-    .toLowerCase();
-  if (requestedWith !== "terraink") {
-    return false;
-  }
-
-  const originHeader =
-    typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
-  if (originHeader) {
-    try {
-      const originHost = new URL(originHeader).host.toLowerCase();
-      const allowedHosts = new Set<string>();
-      const directHost = req.get("host")?.trim().toLowerCase();
-      if (directHost) allowedHosts.add(directHost);
-      const forwardedHost = String(req.headers["x-forwarded-host"] ?? "")
-        .split(",")[0]
-        .trim()
-        .toLowerCase();
-      if (forwardedHost) allowedHosts.add(forwardedHost);
-      if (allowedHosts.size > 0 && !allowedHosts.has(originHost)) {
-        return false;
-      }
-    } catch {
-      return false;
-    }
-  }
-
-  return true;
 }
 
 async function startServer() {
@@ -2105,7 +2073,7 @@ async function startServer() {
   }
 
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`[terraink] Server listening on http://0.0.0.0:${PORT}`);
+    console.log(`[tommap] Server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

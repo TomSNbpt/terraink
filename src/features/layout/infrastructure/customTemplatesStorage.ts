@@ -1,6 +1,6 @@
 import type { CustomTemplate } from "../domain/types";
 
-const STORAGE_KEY = "terraink:custom-templates";
+const STORAGE_KEY = "tommap:custom-templates";
 
 function isBrowserStorageAvailable(): boolean {
   return (

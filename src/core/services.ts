@@ -52,14 +52,6 @@ export { createPosterFilename } from "@/features/export/infrastructure/filenameG
 
 export { triggerDownloadBlob } from "@/features/export/infrastructure/fileDownloader";
 
-/* ── Analytics ── */
-
-export { trackEvent, setUserProperty } from "@/core/analytics/gtagAnalytics";
-
-/* ── Legal docs ── */
-
-export { fetchMarkdownDoc } from "@/features/legal/infrastructure/legalDocsAdapter";
-
 /* ── Routes ── */
 
 export { gpxParser } from "@/features/routes/infrastructure/gpxParser";

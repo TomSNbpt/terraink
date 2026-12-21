@@ -62,7 +62,7 @@ export const MAX_SATELLITE_COLOR_BANDS = 16;
 /** Slider value representing continuous smooth transitions (no posterized bands). */
 export const SMOOTH_SATELLITE_COLOR_BANDS = 17;
 
-const SATELLITE_PROTOCOL_ID = "terraink-sat";
+const SATELLITE_PROTOCOL_ID = "tommap-sat";
 const RAW_TILE_CACHE_LIMIT = 200;
 const PROCESSED_TILE_CACHE_LIMIT = 220;
 

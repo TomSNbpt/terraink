@@ -92,7 +92,7 @@ interface LayersTabProps {
     distanceMeters: number;
     pointCount: number;
   }>;
-  loadingTerrainkRouteId: string | null;
+  loadingAppRouteId: string | null;
   onLoadPosterRoute: (routeId: string, autoTrace: boolean) => void;
   onLoadDbRoute: (
     record: { id: string; name: string; filename: string },
@@ -147,14 +147,14 @@ export const LayersTab: React.FC<LayersTabProps> = ({
   busyLayerId,
   posterRoutes,
   dbRoutes,
-  loadingTerrainkRouteId,
+  loadingAppRouteId,
   onLoadPosterRoute,
   onLoadDbRoute,
 }) => {
   const [showWaypointsList, setShowWaypointsList] = useState(false);
   const [expandedAdjustIds, setExpandedAdjustIds] = useState<Record<string, boolean>>({});
-  const [terrainkOpen, setTerrainkOpen] = useState(posterRoutes.length > 0);
-  const [terrainkSource, setTerrainkSource] = useState<'poster' | 'db'>(
+  const [appRoutesOpen, setAppRoutesOpen] = useState(posterRoutes.length > 0);
+  const [appRoutesSource, setAppRoutesSource] = useState<'poster' | 'db'>(
     posterRoutes.length > 0 ? 'poster' : 'db'
   );
   const [dbQuery, setDbQuery] = useState('');
@@ -209,7 +209,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
         <div className="mt-2.5 rounded-lg border border-slate-200 bg-slate-50/70">
           <button
             type="button"
-            onClick={() => setTerrainkOpen((v) => !v)}
+            onClick={() => setAppRoutesOpen((v) => !v)}
             className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left text-xs font-semibold text-slate-800 hover:text-slate-950"
           >
             <span className="inline-flex items-center gap-1.5 min-w-0">
@@ -218,7 +218,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
             </span>
             <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 shrink-0">
               {posterRoutes.length + dbRoutes.length}
-              {terrainkOpen ? (
+              {appRoutesOpen ? (
                 <ChevronDown className="h-3.5 w-3.5" />
               ) : (
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -226,14 +226,14 @@ export const LayersTab: React.FC<LayersTabProps> = ({
             </span>
           </button>
 
-          {terrainkOpen && (
+          {appRoutesOpen && (
             <div className="border-t border-slate-200 p-2 space-y-2">
               <div className="grid grid-cols-2 gap-1 rounded-md border border-slate-200 bg-white p-0.5 text-[11px]">
                 <button
                   type="button"
-                  onClick={() => setTerrainkSource('poster')}
+                  onClick={() => setAppRoutesSource('poster')}
                   className={`inline-flex items-center justify-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
-                    terrainkSource === 'poster'
+                    appRoutesSource === 'poster'
                       ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
@@ -243,9 +243,9 @@ export const LayersTab: React.FC<LayersTabProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTerrainkSource('db')}
+                  onClick={() => setAppRoutesSource('db')}
                   className={`inline-flex items-center justify-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
-                    terrainkSource === 'db'
+                    appRoutesSource === 'db'
                       ? 'bg-blue-50 text-blue-800 ring-1 ring-blue-200'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
@@ -255,7 +255,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
                 </button>
               </div>
 
-              {terrainkSource === 'poster' ? (
+              {appRoutesSource === 'poster' ? (
                 posterRoutes.length === 0 ? (
                   <p className="px-1 py-2 text-center text-[11px] text-slate-500">
                     No routes on the active poster map yet.
@@ -263,7 +263,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
                 ) : (
                   <div className="studio-scroll max-h-40 space-y-1.5 overflow-y-auto pr-0.5">
                     {posterRoutes.map((route) => {
-                      const isLoading = loadingTerrainkRouteId === `poster:${route.id}`;
+                      const isLoading = loadingAppRouteId === `poster:${route.id}`;
                       return (
                         <div
                           key={route.id}
@@ -280,7 +280,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
                           <div className="mt-1.5 flex items-center gap-1.5">
                             <button
                               type="button"
-                              disabled={Boolean(loadingTerrainkRouteId) || Boolean(busyLayerId)}
+                              disabled={Boolean(loadingAppRouteId) || Boolean(busyLayerId)}
                               onClick={() => onLoadPosterRoute(route.id, false)}
                               className="flex-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-45"
                             >
@@ -288,7 +288,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
                             </button>
                             <button
                               type="button"
-                              disabled={Boolean(loadingTerrainkRouteId) || Boolean(busyLayerId)}
+                              disabled={Boolean(loadingAppRouteId) || Boolean(busyLayerId)}
                               onClick={() => onLoadPosterRoute(route.id, true)}
                               className="inline-flex flex-1 items-center justify-center gap-1 rounded bg-blue-700 px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-800 disabled:opacity-45"
                             >
@@ -326,7 +326,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
                   ) : (
                     <div className="studio-scroll max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
                       {filteredDbRoutes.map((rec) => {
-                        const isLoading = loadingTerrainkRouteId === `db:${rec.id}`;
+                        const isLoading = loadingAppRouteId === `db:${rec.id}`;
                         return (
                           <div
                             key={rec.id}
@@ -343,7 +343,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
                             <div className="mt-1.5 flex items-center gap-1.5">
                               <button
                                 type="button"
-                                disabled={Boolean(loadingTerrainkRouteId) || Boolean(busyLayerId)}
+                                disabled={Boolean(loadingAppRouteId) || Boolean(busyLayerId)}
                                 onClick={() => onLoadDbRoute(rec, false)}
                                 className="flex-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-45"
                               >
@@ -351,7 +351,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
                               </button>
                               <button
                                 type="button"
-                                disabled={Boolean(loadingTerrainkRouteId) || Boolean(busyLayerId)}
+                                disabled={Boolean(loadingAppRouteId) || Boolean(busyLayerId)}
                                 onClick={() => onLoadDbRoute(rec, true)}
                                 className="inline-flex flex-1 items-center justify-center gap-1 rounded bg-blue-700 px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-800 disabled:opacity-45"
                               >

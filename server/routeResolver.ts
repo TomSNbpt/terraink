@@ -43,7 +43,7 @@ export interface ResolvedRouteOverlay {
 const FETCH_TIMEOUT_MS = 9000;
 const MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024;
 const MAX_OUTPUT_POINTS = 2600;
-const USER_AGENT = "Terraink/0.4.2 (aistudio-build route-resolver)";
+const USER_AGENT = "TomMap/1.0 (route-resolver)";
 
 function isValidLatLon(lat: number, lon: number): boolean {
   return (

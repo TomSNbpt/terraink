@@ -1,4 +1,4 @@
-const STORAGE_KEY = "terraink:deleted-builtin-themes";
+const STORAGE_KEY = "tommap:deleted-builtin-themes";
 
 function isBrowserStorageAvailable(): boolean {
   return (

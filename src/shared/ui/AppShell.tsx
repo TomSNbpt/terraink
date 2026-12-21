@@ -9,12 +9,9 @@ import DesktopLocationBar from "@/shared/ui/DesktopLocationBar";
 import PreviewPanel from "@/features/poster/ui/PreviewPanel";
 import SettingsPanel from "@/features/poster/ui/SettingsPanel";
 import ExportFab from "@/features/export/ui/ExportFab";
-import AnnouncementModal from "@/features/updates/ui/AnnouncementModal";
 import MobileNavBar, { type MobileTab } from "@/shared/ui/MobileNavBar";
-import InstallPrompt from "@/features/install/ui/InstallPrompt";
 import { useSwipeDown } from "@/shared/hooks/useSwipeDown";
 import { CheckIcon } from "@/shared/ui/Icons";
-import { useSessionAnalytics } from "@/features/export/application/useSessionAnalytics";
 import DatabaseManagerView from "@/features/db/ui/DatabaseManagerView";
 
 const GpxStudioView = lazy(() =>
@@ -63,9 +60,6 @@ function SettingsDrawer({
 
 export default function AppShell() {
   const { state, dispatch } = usePosterContext();
-
-  // Fire once-per-session analytics on load (app_open).
-  useSessionAnalytics();
   const { isMarkerEditorActive } = state;
   const activeMarker =
     state.activeMarkerId !== null
@@ -186,8 +180,6 @@ export default function AppShell() {
       data-desktop-tab={desktopTab}
       data-desktop-panel-open={desktopPanelOpen ? "true" : "false"}
     >
-      <InstallPrompt />
-
       <DesktopNavBar
         activeTab={desktopTab}
         panelOpen={desktopPanelOpen}
@@ -304,8 +296,6 @@ export default function AppShell() {
       {!isDbOpen && !isGpxStudioOpen ? (
         <ExportFab isMobile={isMobileViewport} />
       ) : null}
-
-      <AnnouncementModal />
     </div>
   );
 }

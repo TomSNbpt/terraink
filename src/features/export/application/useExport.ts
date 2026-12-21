@@ -1,6 +1,5 @@
 import { useCallback, useMemo } from "react";
 import { usePosterContext } from "@/features/poster/ui/PosterContext";
-import { localStorageCache } from "@/core/cache/localStorageCache";
 import type { ExportFormat } from "@/features/export/domain/types";
 import { captureMapAsCanvas } from "@/features/export/infrastructure/mapExporter";
 import { compositeExport } from "@/features/poster/infrastructure/renderer";
@@ -24,7 +23,6 @@ import {
   computeExportTrimRect,
   resolveBleedInches,
 } from "@/features/layout/domain/bleed";
-import { trackEvent, setUserProperty } from "@/core/services";
 import {
   computeElevationProfileData,
   selectPrimaryElevationRoute,
@@ -32,68 +30,8 @@ import {
 } from "@/features/poster/domain/elevationProfile";
 import { resolveSegmentsWithElevation } from "@/features/routes/infrastructure/demElevation";
 
-const EXPORT_COUNT_STORAGE_KEY = "terraink.poster.count";
-
-export type SupportPromptVariant = "follow";
-
-export interface SupportPromptState {
-  posterNumber: number;
-  variant: SupportPromptVariant;
-}
-
-export const SUPPORT_PROMPT_EVENT = "terraink:support-prompt";
-
-// Use a 1-year TTL so the export count persists across sessions.
-const EXPORT_COUNT_TTL_MS = 365 * 24 * 60 * 60 * 1000;
-
-// Report time-to-first-export once per session (not per export).
-let firstExportTimed = false;
-
-// Timestamp of the last export this session, for measuring the gap between
-// exports. Stays null until the first export, so the param is omitted then.
-let lastExportAt: number | null = null;
-
 /**
- * Fires the analytics for a successful export: the poster_exported event,
- * the once-per-session time-to-first-export, and the lifetime_export_count
- * user property (the current total, not a per-event log entry).
- */
-function reportExportSuccess(
-  nextCount: number,
-  exportParams: Record<string, string | number | boolean>,
-): void {
-  trackEvent("poster_exported", exportParams);
-
-  if (!firstExportTimed) {
-    firstExportTimed = true;
-    trackEvent("time_to_first_export", {
-      seconds_to_first_export: Math.round(
-        (Date.now() - performance.timeOrigin) / 1000,
-      ),
-    });
-  }
-
-  lastExportAt = Date.now();
-  setUserProperty("lifetime_export_count", nextCount);
-}
-
-function readPosterExportCount(): number {
-  const stored = localStorageCache.read<number>(
-    EXPORT_COUNT_STORAGE_KEY,
-    EXPORT_COUNT_TTL_MS,
-  );
-  if (typeof stored === "number" && Number.isFinite(stored) && stored >= 0) {
-    return Math.floor(stored);
-  }
-  return 0;
-}
-
-function writePosterExportCount(nextCount: number): void {
-  localStorageCache.write(EXPORT_COUNT_STORAGE_KEY, nextCount);
-}
-
-/**
- * Provides handlers for exporting the live poster preview as PNG or PDF.
+ * Provides handlers for exporting the live poster preview as PNG, PDF, or SVG.
  *
  * Flow:
  * 1. Resize MapLibre container to full export resolution.
@@ -114,24 +52,6 @@ export function useExport() {
     [form.showRoutes, state.routes],
   );
   const hasVisibleOverlays = hasVisibleMarkers || visibleRoutes.length > 0;
-
-  const registerSuccessfulExport = useCallback((nextCount: number) => {
-    writePosterExportCount(nextCount);
-
-    // Prompt cadence: follow on the first download and every 5th after → 1, 6, 11, …
-    // Donate lives in the header; ad interstitials are handled by Google's
-    // vignette/Offerwall, not a custom modal.
-    let variant: SupportPromptVariant | null = null;
-    if ((nextCount - 1) % 5 === 0) variant = "follow";
-
-    if (variant) {
-      window.dispatchEvent(
-        new CustomEvent(SUPPORT_PROMPT_EVENT, {
-          detail: { posterNumber: nextCount, variant },
-        }),
-      );
-    }
-  }, []);
 
   const exportPoster = useCallback(
     async (format: ExportFormat) => {
@@ -202,28 +122,6 @@ export function useExport() {
         const isBleedPreviewActive =
           state.showBleedPreview && bleedMetrics.bleedInches > 0;
 
-        // Aggregate, non-personal export data. Use only the structured city /
-        // country — never raw input (form.location) or coordinates.
-        const nextCount = readPosterExportCount() + 1;
-        const secondsBetweenExports =
-          lastExportAt !== null
-            ? Math.round((Date.now() - lastExportAt) / 1000)
-            : null;
-        const exportParams = {
-          format,
-          poster_city: form.displayCity.trim() || "unknown",
-          poster_country: form.displayCountry.trim() || "unknown",
-          theme: form.theme,
-          poster_size: `${widthCm}x${heightCm}`,
-          font: form.fontFamily.trim() || "default",
-          has_markers: hasVisibleMarkers,
-          has_routes: visibleRoutes.length > 0,
-          export_number: nextCount,
-          ...(secondsBetweenExports !== null
-            ? { seconds_between_exports: secondsBetweenExports }
-            : {}),
-        };
-
         const size = resolveCanvasSize(
           bleedMetrics.totalWidthInches,
           bleedMetrics.totalHeightInches,
@@ -288,8 +186,6 @@ export function useExport() {
             "svg",
           );
           await triggerDownloadBlob(svgBlob, svgFilename);
-          reportExportSuccess(nextCount, exportParams);
-          registerSuccessfulExport(nextCount);
           dispatch({ type: "SET_EXPORT_STATUS", exporting: false });
           return;
         }
@@ -385,12 +281,9 @@ export function useExport() {
           await triggerDownloadBlob(pngBlob, filename);
         }
 
-        reportExportSuccess(nextCount, exportParams);
-        registerSuccessfulExport(nextCount);
         dispatch({ type: "SET_EXPORT_STATUS", exporting: false });
       } catch (err) {
         const message = err instanceof Error ? err.message : "Export failed.";
-        trackEvent("export_failed", { format, reason: message });
         dispatch({ type: "SET_EXPORT_STATUS", exporting: false, error: message });
       }
     },
@@ -402,7 +295,6 @@ export function useExport() {
       hasVisibleMarkers,
       hasVisibleOverlays,
       visibleRoutes,
-      registerSuccessfulExport,
       state.markers,
       state.routes,
       state.textBoxes,

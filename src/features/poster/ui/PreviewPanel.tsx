@@ -7,8 +7,6 @@ import {
   type CSSProperties,
 } from "react";
 import { usePosterContext } from "./PosterContext";
-import AdUnit from "@/shared/ui/AdUnit";
-import { AD_SLOT_SIDEBAR, ADS_SIDEBAR_ENABLED } from "@/core/config";
 import { useMapSync } from "@/features/map/application/useMapSync";
 import { usePosterViewZoom } from "../application/usePosterViewZoom";
 import MapPreview from "@/features/map/ui/MapPreview";
@@ -434,9 +432,7 @@ export default function PreviewPanel({
       }
 
       const posterCenterX = viewportWidth / 2 + shiftX;
-      const rightReserved = ADS_SIDEBAR_ENABLED ? 360 : 0;
-      const rightSpace =
-        viewportWidth - rightReserved - (posterCenterX + effectiveHalfWidth);
+      const rightSpace = viewportWidth - (posterCenterX + effectiveHalfWidth);
       const leftOccupied = desktopPanelOpen ? DESKTOP_LEFT_PANEL_OCCUPIED_PX : 0;
       const leftSpace = posterCenterX - effectiveHalfWidth - leftOccupied;
 
@@ -1285,16 +1281,6 @@ export default function PreviewPanel({
           </div>
         </div>
       </div>
-
-      {ADS_SIDEBAR_ENABLED ? (
-        <div className="desktop-right-panel">
-          <AdUnit
-            slot={AD_SLOT_SIDEBAR}
-            enabled={ADS_SIDEBAR_ENABLED}
-            className="sidebar-ad-slot"
-          />
-        </div>
-      ) : null}
     </section>
   );
 }

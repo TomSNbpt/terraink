@@ -171,7 +171,7 @@ export default function SettingsSection() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "terraink-backup.json";
+    anchor.download = "tommap-backup.json";
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
@@ -324,7 +324,7 @@ export default function SettingsSection() {
           <div className="settings-snapshot-file-row">
             <div className="settings-snapshot-gpx-info">
               <span className="settings-snapshot-gpx-name">
-                terraink-backup.json
+                tommap-backup.json
               </span>
               <span className="settings-snapshot-gpx-meta">
                 {(configSnapshot.byteLength / 1024).toFixed(1)} KB

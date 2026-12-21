@@ -1,6 +1,6 @@
 {
-  "name": "Terraink",
-  "description": "Free online map poster and wallpaper generator. Design custom, print-ready map art for any city or location — export as PNG, PDF, or SVG.",
+  "name": "TomMap",
+  "description": "Custom map poster and GPX route studio. Design print-ready map art with terrain relief, GPX routes, custom typography, and high-resolution PNG, PDF, and SVG export.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

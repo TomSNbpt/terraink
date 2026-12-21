@@ -198,7 +198,7 @@ export function GpxStudioView({ onClose }: GpxStudioViewProps) {
       (initialDraft.course.waypoints.length === 0 && initialDraft.referenceLayers.length === 0)
   );
   const [isSavingToDb, setIsSavingToDb] = useState(false);
-  const [loadingTerrainkRouteId, setLoadingTerrainkRouteId] = useState<string | null>(null);
+  const [loadingAppRouteId, setLoadingAppRouteId] = useState<string | null>(null);
 
   // Layer visibility / opacity / lock / selection
   const [osmVisible, setOsmVisible] = useState(true);
@@ -944,7 +944,7 @@ export function GpxStudioView({ onClose }: GpxStudioViewProps) {
   const handleLoadPosterRoute = async (routeId: string, autoTrace: boolean) => {
     const route = posterState.routes.find((r) => r.id === routeId);
     if (!route) return;
-    setLoadingTerrainkRouteId(`poster:${routeId}`);
+    setLoadingAppRouteId(`poster:${routeId}`);
     try {
       const xml = serializeRouteToGpxXml(route.label, route.segments);
       await importGpxXmlIntoStudio(xml, route.label || 'Poster Route', autoTrace);
@@ -956,7 +956,7 @@ export function GpxStudioView({ onClose }: GpxStudioViewProps) {
         err instanceof Error ? err.message : 'Unable to parse route geometry.'
       );
     } finally {
-      setLoadingTerrainkRouteId(null);
+      setLoadingAppRouteId(null);
     }
   };
 
@@ -964,7 +964,7 @@ export function GpxStudioView({ onClose }: GpxStudioViewProps) {
     record: { id: string; name: string; filename: string },
     autoTrace: boolean
   ) => {
-    setLoadingTerrainkRouteId(`db:${record.id}`);
+    setLoadingAppRouteId(`db:${record.id}`);
     try {
       let xml = await loadGpxXmlFromDb(record.filename || record.id);
       if (!xml && record.filename) {
@@ -985,7 +985,7 @@ export function GpxStudioView({ onClose }: GpxStudioViewProps) {
         err instanceof Error ? err.message : 'Failed to fetch GPX from database.'
       );
     } finally {
-      setLoadingTerrainkRouteId(null);
+      setLoadingAppRouteId(null);
     }
   };
 
@@ -2369,7 +2369,7 @@ export function GpxStudioView({ onClose }: GpxStudioViewProps) {
                   busyLayerId={busyLayerId}
                   posterRoutes={posterRouteSummaries}
                   dbRoutes={dbRouteSummaries}
-                  loadingTerrainkRouteId={loadingTerrainkRouteId}
+                  loadingAppRouteId={loadingAppRouteId}
                   onLoadPosterRoute={handleLoadPosterRoute}
                   onLoadDbRoute={handleLoadDbRoute}
                 />

@@ -1600,7 +1600,7 @@ export default function TerrainSection({
           <p className="terrain-inline-note">
             {isGooglePhotorealistic3d
               ? "Live Google 3D buildings & terrain. Switch to Draped 3D for vector layers and exact WYSIWYG poster export."
-              : "Google Satellite draped on Terraink 3D relief with full vector styling and high-res poster export."}
+              : "Google Satellite draped on TomMap 3D relief with full vector styling and high-res poster export."}
           </p>
           {!isGooglePhotorealistic3d && !form.includeHillshade
             ? exaggerationSlider

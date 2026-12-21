@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { trackEvent } from "@/core/services";
 import { CloseIcon, HistoryIcon } from "@/shared/ui/Icons";
 import type {
   LocationCategory,
@@ -181,14 +180,13 @@ export default function LocationSuggestionsDropdown({
         </>
       ) : (
         <>
-          {visibleRecent.map((entry, index) => (
+          {visibleRecent.map((entry) => (
             <li key={entry.id} className="location-recent-row">
               <button
                 type="button"
                 className={`${prefix}-suggestion location-recent-select`}
                 onMouseDown={(event) => {
                   event.preventDefault();
-                  trackEvent("recent_location_selected", { index });
                   onRecentSelect(entry);
                 }}
               >

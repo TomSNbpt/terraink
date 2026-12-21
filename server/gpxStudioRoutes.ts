@@ -179,7 +179,7 @@ async function fetchFromOverpassMirror(
       headers: {
         "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
         Accept: "application/json",
-        "User-Agent": "TerrainkGPXStudio/1.0",
+        "User-Agent": "TomMapGPXStudio/1.0",
       },
       body: `data=${encodeURIComponent(query)}`,
       signal: controller.signal,
@@ -257,7 +257,7 @@ async function fetchFromOsmApi06(
     const res = await fetch(url, {
       headers: {
         Accept: "application/json",
-        "User-Agent": "TerrainkGPXStudio/1.0",
+        "User-Agent": "TomMapGPXStudio/1.0",
       },
       signal: controller.signal,
     });

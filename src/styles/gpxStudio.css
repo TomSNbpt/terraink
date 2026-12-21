@@ -1,7 +1,7 @@
 /* ══════════════════════════════════════════════════════════════
    Marathon GPX Studio (Scoped Tailwind Utilities + Leaflet UI)
    Imports Tailwind theme & utilities WITHOUT global Preflight so
-   existing Terraink styles remain untouched.
+   existing TomMap styles remain untouched.
    ══════════════════════════════════════════════════════════════ */
 
 @layer theme, base, components, utilities;

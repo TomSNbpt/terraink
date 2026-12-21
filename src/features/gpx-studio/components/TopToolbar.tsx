@@ -288,7 +288,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={onAddToPosterMap}
           disabled={!canExport}
           className="inline-flex h-8 items-center gap-1.5 rounded-md bg-emerald-700 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
-          title="Add this course to the active Terraink poster map and frame it"
+          title="Add this course to the active TomMap poster map and frame it"
         >
           <MapIcon className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Add to Map</span>
@@ -299,7 +299,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={onSaveToDb}
           disabled={!canExport || isSavingToDb}
           className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-slate-900 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
-          title="Save this course to the Terraink GPX database"
+          title="Save this course to the TomMap GPX database"
         >
           {isSavingToDb ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -8,8 +8,8 @@ import { ROUTE_DASH_PATTERN } from "../domain/constants";
 import { resolveRouteOutline, resolveRouteOutline2 } from "./helpers";
 import { resolveProjectedRouteGeometry } from "./overlapSeparation";
 
-export const ROUTE_3D_SOURCE_ID = "terraink-routes-3d-source";
-export const ROUTE_3D_LAYER_PREFIX = "terraink-route-3d-";
+export const ROUTE_3D_SOURCE_ID = "tommap-routes-3d-source";
+export const ROUTE_3D_LAYER_PREFIX = "tommap-route-3d-";
 
 export function isRoute3dLayerId(layerId: string): boolean {
   return layerId.startsWith(ROUTE_3D_LAYER_PREFIX);

@@ -5,7 +5,7 @@ import {
   type ThemeDesignerSession,
 } from "../domain/types";
 
-const SESSION_STORAGE_KEY = "terraink:theme-designer-session";
+const SESSION_STORAGE_KEY = "tommap:theme-designer-session";
 
 function isSessionStorageAvailable(): boolean {
   return (

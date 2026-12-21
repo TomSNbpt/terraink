@@ -23,8 +23,8 @@ export const PAPERCUT_BATHY_SOURCE_ID = "papercut-bathy-source";
 export const PAPERCUT_BATHY_LAYER_ID = "papercut-bathy";
 export const PAPERCUT_MAX_ZOOM = 14;
 
-const PAPERCUT_PROTOCOL_ID = "terraink-papercut";
-const PAPERCUT_BATHY_PROTOCOL_ID = "terraink-papercut-bathy";
+const PAPERCUT_PROTOCOL_ID = "tommap-papercut";
+const PAPERCUT_BATHY_PROTOCOL_ID = "tommap-papercut-bathy";
 const PAPERCUT_STYLE_JSON_URL = "/assets/aistudio/PaperCut_7626b967.json";
 
 export type PapercutPalette =

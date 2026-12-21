@@ -23,8 +23,8 @@ export const CONTOUR_MAJOR_LAYER_ID = "terrain-contour-major";
 export const TERRAIN_DEM_PACK_SCALE = 10;
 
 const CONTOUR_INTERNAL_SCALE = 32;
-const DEM_PROTOCOL_ID = "terraink-dem-curved";
-const CONTOUR_PROTOCOL_ID = "terraink-contour-curved";
+const DEM_PROTOCOL_ID = "tommap-dem-curved";
+const CONTOUR_PROTOCOL_ID = "tommap-contour-curved";
 
 export type HillshadeMethod =
   | "combined"

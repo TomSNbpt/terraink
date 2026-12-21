@@ -1,11 +1,12 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { isNativePlatform, onPlatformAdapterChange } from "@/core/platform";
+import { migrateLegacyBrowserStorage } from "@/core/cache/storageMigration";
 import App from "./App";
 
-// Self-hosted UI typefaces. These replace the Google Fonts stylesheet that
-// base.css used to @import, which leaked visitor IPs to Google on every load.
-// Weights mirror that stylesheet exactly, so rendering is unchanged.
+migrateLegacyBrowserStorage();
+
+// Self-hosted UI typefaces.
 import "@fontsource/instrument-sans/400.css";
 import "@fontsource/instrument-sans/500.css";
 import "@fontsource/instrument-sans/600.css";
@@ -36,7 +37,6 @@ const syncDisplayMode = () => {
     isNativePlatform() ||
     !!(window as unknown as Record<string, unknown>).Capacitor ||
     window.matchMedia("(display-mode: standalone)").matches ||
-    // iOS Safari PWA fallback.
     (window.navigator as Navigator & { standalone?: boolean }).standalone ===
       true;
 
@@ -55,24 +55,16 @@ if (typeof displayModeQuery.addEventListener === "function") {
 }
 
 if ("serviceWorker" in navigator && !isNativePlatform()) {
-  if (import.meta.env.PROD) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw.js").catch((error) => {
-        console.warn("Service worker registration failed", error);
-      });
+  navigator.serviceWorker
+    .getRegistrations()
+    .then((registrations) => {
+      for (const registration of registrations) {
+        void registration.unregister();
+      }
+    })
+    .catch(() => {
+      // Ignore registration cleanup errors in restricted contexts.
     });
-  } else {
-    navigator.serviceWorker
-      .getRegistrations()
-      .then((registrations) => {
-        for (const registration of registrations) {
-          void registration.unregister();
-        }
-      })
-      .catch(() => {
-        // Ignore registration cleanup errors in restricted contexts.
-      });
-  }
 }
 
 // Google Maps Platform Tier 1 quota/auth defense (Demo Key)

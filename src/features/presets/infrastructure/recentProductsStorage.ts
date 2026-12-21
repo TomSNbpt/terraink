@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { DEFAULT_PRESET_ID } from "../domain/types";
 
-const STORAGE_KEY = "terraink:recent-products:v1";
+const STORAGE_KEY = "tommap:recent-products:v1";
 
 type RecentProductTimestamps = Readonly<Record<string, number>>;
 

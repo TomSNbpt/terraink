@@ -63,8 +63,8 @@ import {
 } from "@/features/map/infrastructure/maplibreStyle";
 import { MAP_MAX_PITCH } from "@/features/map/infrastructure/constants";
 
-const STORAGE_KEY = "terraink:presets";
-const DISMISSED_SEEDED_STORAGE_KEY = "terraink:dismissed-seeded-presets";
+const STORAGE_KEY = "tommap:presets";
+const DISMISSED_SEEDED_STORAGE_KEY = "tommap:dismissed-seeded-presets";
 
 function isBrowserStorageAvailable(): boolean {
   return (

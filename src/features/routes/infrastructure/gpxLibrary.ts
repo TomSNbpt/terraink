@@ -298,7 +298,7 @@ export function serializeRouteToGpxXml(
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<gpx version="1.1" creator="Terraink" xmlns="http://www.topografix.com/GPX/1/1">',
+    '<gpx version="1.1" creator="TomMap" xmlns="http://www.topografix.com/GPX/1/1">',
     "  <trk>",
     `    <name>${safeName}</name>`,
     segmentXml,

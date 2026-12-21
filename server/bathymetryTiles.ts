@@ -278,7 +278,7 @@ async function fetchWithTimeout(
       signal: controller.signal,
       headers: {
         Accept: "*/*",
-        "User-Agent": "Terraink/0.4",
+        "User-Agent": "TomMap/1.0",
       },
     });
   } finally {
