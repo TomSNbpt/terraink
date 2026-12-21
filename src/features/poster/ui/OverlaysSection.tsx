@@ -247,8 +247,8 @@ export default function OverlaysSection({
                     value={fontOption.value}
                     style={{
                       fontFamily: fontOption.value
-                        ? `"${fontOption.value}", "Space Grotesk", sans-serif`
-                        : `"Space Grotesk", sans-serif`,
+                        ? `"${fontOption.value}", "Open Sans", sans-serif`
+                        : `"Open Sans", sans-serif`,
                     }}
                   >
                     {fontOption.label}

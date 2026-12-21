@@ -49,11 +49,11 @@ export function drawPosterText(
 
   const textColor = theme.ui?.text || "#111111";
   const titleFontFamily = fontFamily
-    ? `"${fontFamily}", "Space Grotesk", sans-serif`
-    : '"Space Grotesk", sans-serif';
+    ? `"${fontFamily}", "Open Sans", sans-serif`
+    : '"Open Sans", sans-serif';
   const bodyFontFamily = fontFamily
-    ? `"${fontFamily}", "IBM Plex Mono", monospace`
-    : '"IBM Plex Mono", monospace';
+    ? `"${fontFamily}", "Open Sans", sans-serif`
+    : '"Open Sans", sans-serif';
 
   const dimScale = Math.max(
     0.45,

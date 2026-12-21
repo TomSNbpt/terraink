@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePosterContext } from "@/features/poster/ui/PosterContext";
+import { useCatalog } from "@/features/db/ui/CatalogContext";
 import type { Route, RouteEndpointMarker } from "@/features/routes/domain/types";
 import {
   MAX_MARKER_SIZE,
@@ -10,6 +11,7 @@ import {
   getRouteMileMarkerSize,
   getSuggestedRouteMileMarkerInterval,
   METERS_PER_MILE,
+  resolveRouteDisplayName,
   resolveRouteOutline,
   resolveRouteOutline2,
   routeLengthMeters,
@@ -89,6 +91,7 @@ function swatchIconColor(hex: string): string {
 
 export default function RouteStylingSection() {
   const { state, dispatch, effectiveTheme } = usePosterContext();
+  const { dbGpxRoutes } = useCatalog();
   const { routes, customMarkerIcons } = state;
   const distanceUnit = state.form.elevationProfile.unit;
   const isMetric = distanceUnit === "m";
@@ -262,6 +265,7 @@ export default function RouteStylingSection() {
             outline2.color,
             palette,
           );
+          const displayName = resolveRouteDisplayName(route, dbGpxRoutes);
           const distanceLabel = formatRouteDistance(
             routeLengthMeters(route),
             distanceUnit,
@@ -281,7 +285,7 @@ export default function RouteStylingSection() {
                   className="route-card__delete"
                   onClick={() => removeRoute(route.id)}
                   title="Remove route"
-                  aria-label={`Remove ${route.label}`}
+                  aria-label={`Remove ${displayName}`}
                 >
                   <CloseIcon />
                 </button>
@@ -324,13 +328,13 @@ export default function RouteStylingSection() {
                   aria-hidden="true"
                 />
                 <span className="route-card__meta">
-                  <span className="route-card__label">
+                  <span className="route-card__label" title={displayName}>
                     {isEditingEndpoint
                       ? `Edit ${endpointKind === "start" ? "Start" : "Finish"}`
-                      : route.label}
+                      : displayName}
                   </span>
                   <span className="route-card__distance">
-                    {isEditingEndpoint ? route.label : distanceLabel}
+                    {isEditingEndpoint ? displayName : distanceLabel}
                   </span>
                 </span>
               </button>

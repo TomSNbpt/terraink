@@ -123,12 +123,16 @@ export function useGpxUpload(): UseGpxUploadResult {
   );
 
   const addParsedGpxRoute = useCallback(
-    (parsed: ParsedGpx, sourceFilename: string): UploadGpxResult => {
+    (
+      parsed: ParsedGpx,
+      sourceFilename: string,
+      explicitLabel?: string,
+    ): UploadGpxResult => {
       const pendingRoute = createRoute({
         parsed,
         defaults: routeDefaults,
         source: "gpx",
-        label: getGpxUploadLabel(sourceFilename),
+        label: explicitLabel?.trim() || getGpxUploadLabel(sourceFilename),
         sourceFilename,
       });
 
@@ -196,7 +200,7 @@ export function useGpxUpload(): UseGpxUploadResult {
     (xml: string, filename: string, label?: string): UploadGpxResult => {
       registerRuntimeGpxFile(filename, xml);
       const parsed = gpxParser.parse(xml, label || getGpxUploadLabel(filename));
-      return addParsedGpxRoute(parsed, filename);
+      return addParsedGpxRoute(parsed, filename, label);
     },
     [addParsedGpxRoute],
   );
@@ -226,7 +230,7 @@ export function useGpxUpload(): UseGpxUploadResult {
         throw new Error(`Could not load "${filename}" from the database.`);
       }
       const parsed = gpxParser.parse(xml, label || getGpxUploadLabel(filename));
-      return addParsedGpxRoute(parsed, filename);
+      return addParsedGpxRoute(parsed, filename, label);
     },
     [addParsedGpxRoute],
   );

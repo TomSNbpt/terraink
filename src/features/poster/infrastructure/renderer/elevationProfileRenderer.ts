@@ -50,11 +50,11 @@ export function drawElevationProfileOnCanvas(
     resolveElevationProfileColors(config, theme, primaryRoute);
 
   const labelFont = fontFamily
-    ? `"${fontFamily}", "Space Grotesk", sans-serif`
-    : '"Space Grotesk", sans-serif';
+    ? `"${fontFamily}", "Open Sans", sans-serif`
+    : '"Open Sans", sans-serif';
   const monoFont = fontFamily
-    ? `"${fontFamily}", "IBM Plex Mono", monospace`
-    : '"IBM Plex Mono", monospace';
+    ? `"${fontFamily}", "Open Sans", sans-serif`
+    : '"Open Sans", sans-serif';
 
   ctx.save();
 
@@ -242,11 +242,11 @@ export function buildElevationProfileSvgGroup(
     resolveElevationProfileColors(config, theme, primaryRoute);
 
   const labelFont = fontFamily
-    ? `'${fontFamily}', 'Space Grotesk', sans-serif`
-    : "'Space Grotesk', sans-serif";
+    ? `'${fontFamily}', 'Open Sans', sans-serif`
+    : "'Open Sans', sans-serif";
   const monoFont = fontFamily
-    ? `'${fontFamily}', 'IBM Plex Mono', monospace`
-    : "'IBM Plex Mono', monospace";
+    ? `'${fontFamily}', 'Open Sans', sans-serif`
+    : "'Open Sans', sans-serif";
 
   const elements: string[] = [];
 

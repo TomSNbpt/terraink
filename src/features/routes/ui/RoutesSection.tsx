@@ -1,4 +1,11 @@
-import { useCallback, useMemo, useRef, useState, type ChangeEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import { usePosterContext } from "@/features/poster/ui/PosterContext";
 import { useCatalog } from "@/features/db/ui/CatalogContext";
@@ -9,13 +16,74 @@ import {
   getGpxUploadLabel,
   METERS_PER_MILE,
   readFileAsText,
+  resolveRouteDisplayName,
   resolveRouteOutline,
   resolveRouteOutline2,
   routeLengthMeters,
   type RouteDistanceUnit,
 } from "@/features/routes/infrastructure/helpers";
 import { listBundledGpxEntries } from "@/features/routes/infrastructure/gpxLibrary";
-import { CheckIcon, CloseIcon, LockIcon } from "@/shared/ui/Icons";
+import {
+  CheckIcon,
+  CloseIcon,
+  CopyIcon,
+  EyeIcon,
+  EyeOffIcon,
+  LockIcon,
+} from "@/shared/ui/Icons";
+
+type RouteStyleSnapshot = Pick<
+  Route,
+  | "color"
+  | "strokeWidth"
+  | "outlineEnabled"
+  | "outlineColor"
+  | "outlineWidth"
+  | "outline2Enabled"
+  | "outline2Color"
+  | "outline2Width"
+  | "opacity"
+  | "lineStyle"
+  | "showEndpoints"
+  | "showMileMarkers"
+  | "mileMarkerInterval"
+  | "mileMarkerSize"
+  | "showMileMarkerNumbers"
+  | "separateOverlaps"
+  | "overlapSpacing"
+  | "startMarker"
+  | "finishMarker"
+>;
+
+interface CopiedRouteStyle {
+  sourceRouteId: string;
+  sourceLabel: string;
+  style: RouteStyleSnapshot;
+}
+
+function extractRouteStyle(route: Route): RouteStyleSnapshot {
+  return {
+    color: route.color,
+    strokeWidth: route.strokeWidth,
+    outlineEnabled: route.outlineEnabled,
+    outlineColor: route.outlineColor,
+    outlineWidth: route.outlineWidth,
+    outline2Enabled: route.outline2Enabled,
+    outline2Color: route.outline2Color,
+    outline2Width: route.outline2Width,
+    opacity: route.opacity,
+    lineStyle: route.lineStyle,
+    showEndpoints: route.showEndpoints,
+    showMileMarkers: route.showMileMarkers,
+    mileMarkerInterval: route.mileMarkerInterval,
+    mileMarkerSize: route.mileMarkerSize,
+    showMileMarkerNumbers: route.showMileMarkerNumbers,
+    separateOverlaps: route.separateOverlaps,
+    overlapSpacing: route.overlapSpacing,
+    startMarker: { ...route.startMarker },
+    finishMarker: { ...route.finishMarker },
+  };
+}
 
 function formatRouteDistance(
   meters: number,
@@ -123,11 +191,22 @@ export default function RoutesSection() {
   } = useGpxUpload();
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const appliedTimerRef = useRef<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isLibraryOpen, setIsLibraryOpen] = useState(false);
   const [pendingConfirmation, setPendingConfirmation] =
     useState<PendingConfirmation | null>(null);
+  const [copiedStyle, setCopiedStyle] = useState<CopiedRouteStyle | null>(null);
+  const [appliedRouteId, setAppliedRouteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (appliedTimerRef.current !== null) {
+        window.clearTimeout(appliedTimerRef.current);
+      }
+    };
+  }, []);
 
   const gpxLibraryEntries = useMemo(() => {
     if (catalogLoaded) {
@@ -227,6 +306,66 @@ export default function RoutesSection() {
       dispatch({ type: "REMOVE_ROUTE", routeId });
     },
     [dispatch],
+  );
+
+  const toggleRouteVisibility = useCallback(
+    (route: Route) => {
+      const nextVisible = !route.visible;
+      dispatch({
+        type: "UPDATE_ROUTE",
+        routeId: route.id,
+        changes: { visible: nextVisible },
+      });
+      if (nextVisible && !form.showRoutes) {
+        dispatch({
+          type: "SET_FIELD",
+          name: "showRoutes",
+          value: true,
+        });
+      }
+    },
+    [dispatch, form.showRoutes],
+  );
+
+  const handleCopyRouteStyle = useCallback(
+    (route: Route) => {
+      const displayName = resolveRouteDisplayName(route, dbGpxRoutes);
+      setCopiedStyle((current) => {
+        if (current?.sourceRouteId === route.id) {
+          return null;
+        }
+        return {
+          sourceRouteId: route.id,
+          sourceLabel: displayName,
+          style: extractRouteStyle(route),
+        };
+      });
+    },
+    [dbGpxRoutes],
+  );
+
+  const handleApplyRouteStyle = useCallback(
+    (targetRoute: Route) => {
+      if (!copiedStyle) return;
+      dispatch({
+        type: "UPDATE_ROUTE",
+        routeId: targetRoute.id,
+        changes: {
+          ...copiedStyle.style,
+          startMarker: { ...copiedStyle.style.startMarker },
+          finishMarker: { ...copiedStyle.style.finishMarker },
+        },
+      });
+      setAppliedRouteId(targetRoute.id);
+      if (appliedTimerRef.current !== null) {
+        window.clearTimeout(appliedTimerRef.current);
+      }
+      appliedTimerRef.current = window.setTimeout(() => {
+        setAppliedRouteId(null);
+        appliedTimerRef.current = null;
+      }, 1800);
+    },
+    [copiedStyle, dispatch],
   );
 
   const toggleShowAll = useCallback(() => {
@@ -394,6 +533,27 @@ export default function RoutesSection() {
         </div>
       ) : null}
 
+      {copiedStyle ? (
+        <div className="routes-style-clipboard" role="status" aria-live="polite">
+          <span
+            className="routes-style-clipboard__dot"
+            style={{ backgroundColor: copiedStyle.style.color }}
+            aria-hidden="true"
+          />
+          <span className="routes-style-clipboard__text">
+            Style copied from <strong>{copiedStyle.sourceLabel}</strong>
+          </span>
+          <button
+            type="button"
+            className="routes-style-clipboard__clear"
+            onClick={() => setCopiedStyle(null)}
+            title="Clear copied style"
+          >
+            Done
+          </button>
+        </div>
+      ) : null}
+
       <div className="routes-section__content routes-section__content--list">
         {routes.length === 0 ? (
           <p className="routes-section__empty">
@@ -405,19 +565,30 @@ export default function RoutesSection() {
         {routes.map((route) => {
           const outline = resolveRouteOutline(route);
           const outline2 = resolveRouteOutline2(route);
+          const displayName = resolveRouteDisplayName(route, dbGpxRoutes);
           const distanceLabel = formatRouteDistance(
             routeLengthMeters(route),
             distanceUnit,
           );
+          const isVisible = route.visible && form.showRoutes;
+          const isStyleSource = copiedStyle?.sourceRouteId === route.id;
+          const canPasteStyle =
+            Boolean(copiedStyle) && copiedStyle?.sourceRouteId !== route.id;
+          const wasJustApplied = appliedRouteId === route.id;
 
           return (
-            <article key={route.id} className="route-card route-card--static">
+            <article
+              key={route.id}
+              className={`route-card route-card--static${
+                !isVisible ? " is-hidden" : ""
+              }${isStyleSource ? " is-style-source" : ""}`}
+            >
               <button
                 type="button"
                 className="route-card__delete"
                 onClick={() => removeRoute(route.id)}
                 title="Remove route"
-                aria-label={`Remove ${route.label}`}
+                aria-label={`Remove ${displayName}`}
               >
                 <CloseIcon />
               </button>
@@ -437,9 +608,80 @@ export default function RoutesSection() {
                   aria-hidden="true"
                 />
                 <span className="route-card__meta">
-                  <span className="route-card__label">{route.label}</span>
+                  <span className="route-card__label" title={displayName}>
+                    {displayName}
+                  </span>
                   <span className="route-card__distance">{distanceLabel}</span>
                 </span>
+
+                <div className="route-card__controls">
+                  {canPasteStyle ? (
+                    <button
+                      type="button"
+                      className={`route-card__paste-btn${
+                        wasJustApplied ? " is-applied" : ""
+                      }`}
+                      onClick={() => handleApplyRouteStyle(route)}
+                      title={`Apply style from ${copiedStyle?.sourceLabel ?? "copied route"}`}
+                      aria-label={`Apply copied style to ${displayName}`}
+                    >
+                      {wasJustApplied ? (
+                        <>
+                          <CheckIcon aria-hidden="true" />
+                          <span>Applied</span>
+                        </>
+                      ) : (
+                        <span>Paste</span>
+                      )}
+                    </button>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    className={`route-card__icon-btn${
+                      isStyleSource ? " is-active" : ""
+                    }`}
+                    onClick={() => handleCopyRouteStyle(route)}
+                    title={
+                      isStyleSource
+                        ? "Style copied (click to clear)"
+                        : "Copy route styling"
+                    }
+                    aria-label={
+                      isStyleSource
+                        ? `Clear copied style from ${displayName}`
+                        : `Copy styling from ${displayName}`
+                    }
+                    aria-pressed={isStyleSource}
+                  >
+                    {isStyleSource ? (
+                      <CheckIcon aria-hidden="true" />
+                    ) : (
+                      <CopyIcon aria-hidden="true" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`route-card__icon-btn${
+                      !route.visible ? " is-muted" : ""
+                    }`}
+                    onClick={() => toggleRouteVisibility(route)}
+                    title={route.visible ? "Hide route" : "Show route"}
+                    aria-label={
+                      route.visible
+                        ? `Hide ${displayName}`
+                        : `Show ${displayName}`
+                    }
+                    aria-pressed={route.visible}
+                  >
+                    {route.visible ? (
+                      <EyeIcon aria-hidden="true" />
+                    ) : (
+                      <EyeOffIcon aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               </div>
             </article>
           );

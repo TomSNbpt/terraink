@@ -14,9 +14,14 @@ import "@fontsource/spline-sans-mono/400.css";
 import "@fontsource/spline-sans-mono/500.css";
 import "@fontsource/bebas-neue/400.css";
 
-// Default poster typefaces. Every poster falls back to these when no custom
-// font is chosen, but nothing ever loaded them — until now they silently
-// degraded to the generic sans/mono stack. Weights match preview.css.
+// Default poster typefaces. Open Sans is the default poster font (300 Light
+// subtitle, 400 Regular coordinates, 500/600 elevation labels, 700 Bold title);
+// Space Grotesk and IBM Plex Mono remain loaded as selectable/fallback faces.
+import "@fontsource/open-sans/300.css";
+import "@fontsource/open-sans/400.css";
+import "@fontsource/open-sans/500.css";
+import "@fontsource/open-sans/600.css";
+import "@fontsource/open-sans/700.css";
 import "@fontsource/space-grotesk/300.css";
 import "@fontsource/space-grotesk/400.css";
 import "@fontsource/space-grotesk/700.css";

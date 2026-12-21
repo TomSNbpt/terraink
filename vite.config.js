@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import fs from "fs";
 
@@ -248,7 +249,7 @@ ${body}
 }
 
 export default defineConfig({
-  plugins: [react(), adsensePlugin(), legalPagesPlugin()],
+  plugins: [react(), tailwindcss(), adsensePlugin(), legalPagesPlugin()],
   server: {
     host: "0.0.0.0",
     port: 3000,
@@ -264,6 +265,8 @@ export default defineConfig({
       "react-dom/client",
       "react-dom/server",
       "react-colorful",
+      "leaflet",
+      "lucide-react",
       "maplibre-gl",
       "maplibre-contour",
       "firebase/app",

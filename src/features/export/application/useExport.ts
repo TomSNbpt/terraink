@@ -145,11 +145,8 @@ export function useExport() {
 
       try {
         // Ensure font is loaded before compositing text or elevation labels
-        if (
-          (form.showPosterText || form.elevationProfile.enabled) &&
-          form.fontFamily.trim()
-        ) {
-          await ensureFont(form.fontFamily.trim());
+        if (form.showPosterText || form.elevationProfile.enabled) {
+          await ensureFont(form.fontFamily.trim() || "Open Sans");
         }
 
         // Resolve GPX/DEM elevation data before exporting when profile is active

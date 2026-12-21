@@ -8,6 +8,7 @@ import {
   SettingsIcon,
   PresetsIcon,
   DatabaseIcon,
+  RouteIcon,
 } from "./Icons";
 
 export type MobileTab =
@@ -19,6 +20,7 @@ export type MobileTab =
   | "layers"
   | "presets"
   | "db"
+  | "gpx-studio"
   | "settings";
 
 const tabs: {
@@ -34,6 +36,7 @@ const tabs: {
   { id: "layers", label: "Layers", Icon: LayersIcon },
   { id: "presets", label: "Products", Icon: PresetsIcon },
   { id: "db", label: "DB", Icon: DatabaseIcon },
+  { id: "gpx-studio", label: "GPX Studio", Icon: RouteIcon },
 ];
 
 interface MobileNavBarProps {

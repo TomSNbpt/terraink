@@ -31,6 +31,7 @@ import type {
   RouteMileMarkerInterval,
   RouteSource,
 } from "../domain/types";
+import { normalizeGpxFilename } from "./gpxLibrary";
 import { resolveProjectedRouteGeometry } from "./overlapSeparation";
 
 const METERS_PER_DEGREE_LAT = 111_320;
@@ -116,6 +117,40 @@ export function createDefaultRouteSettings(): RouteDefaults {
 export function getGpxUploadLabel(filename: string): string {
   const baseName = filename.replace(/\.[^.]+$/, "").trim();
   return baseName || "Route";
+}
+
+export function resolveRouteDisplayName(
+  route: Pick<Route, "label" | "gpxFile" | "sourceFilename">,
+  dbGpxRoutes: ReadonlyArray<{ filename: string; name: string }>,
+): string {
+  const candidateFilename = (
+    route.gpxFile ??
+    route.sourceFilename ??
+    ""
+  ).trim();
+  if (candidateFilename && dbGpxRoutes.length > 0) {
+    const candidateLower = candidateFilename.toLowerCase();
+    const candidateNorm = normalizeGpxFilename(candidateFilename).toLowerCase();
+    const matched =
+      dbGpxRoutes.find(
+        (rec) => rec.filename.trim().toLowerCase() === candidateLower,
+      ) ??
+      dbGpxRoutes.find(
+        (rec) =>
+          normalizeGpxFilename(rec.filename).toLowerCase() === candidateNorm,
+      );
+    const dbName = matched?.name?.trim();
+    if (dbName) {
+      return dbName;
+    }
+  }
+  if (route.label?.trim()) {
+    return route.label.trim();
+  }
+  if (candidateFilename) {
+    return getGpxUploadLabel(candidateFilename);
+  }
+  return "Route";
 }
 
 export function createRouteEndpointMarker(input: {

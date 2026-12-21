@@ -17,6 +17,20 @@ import type { IFontLoader } from "./ports";
  * Neue ships 400 only).
  */
 const FONT_LOADERS: Record<string, () => Promise<unknown>> = {
+  "open sans": () =>
+    Promise.all([
+      import("@fontsource/open-sans/300.css"),
+      import("@fontsource/open-sans/400.css"),
+      import("@fontsource/open-sans/500.css"),
+      import("@fontsource/open-sans/600.css"),
+      import("@fontsource/open-sans/700.css"),
+    ]),
+  "space grotesk": () =>
+    Promise.all([
+      import("@fontsource/space-grotesk/300.css"),
+      import("@fontsource/space-grotesk/400.css"),
+      import("@fontsource/space-grotesk/700.css"),
+    ]),
   montserrat: () =>
     Promise.all([
       import("@fontsource/montserrat/300.css"),
@@ -69,10 +83,7 @@ const FONT_LOADERS: Record<string, () => Promise<unknown>> = {
 
 export const localFontsAdapter: IFontLoader = {
   async ensureFont(fontFamily: string): Promise<void> {
-    const family = String(fontFamily ?? "").trim();
-    if (!family) {
-      return;
-    }
+    const family = String(fontFamily ?? "").trim() || "Open Sans";
 
     const load = FONT_LOADERS[family.toLowerCase()];
     if (!load) {
@@ -87,6 +98,7 @@ export const localFontsAdapter: IFontLoader = {
       await Promise.allSettled([
         document.fonts.load(`300 16px "${family}"`),
         document.fonts.load(`400 16px "${family}"`),
+        document.fonts.load(`600 16px "${family}"`),
         document.fonts.load(`700 16px "${family}"`),
       ]);
     }

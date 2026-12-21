@@ -65,11 +65,11 @@ export default function PosterTextOverlay({
   const toCqMin = (px: number) => (px / TEXT_DIMENSION_REFERENCE_PX) * 100;
 
   const titleFont = fontFamily
-    ? `"${fontFamily}", "Space Grotesk", sans-serif`
-    : '"Space Grotesk", sans-serif';
+    ? `"${fontFamily}", "Open Sans", sans-serif`
+    : '"Open Sans", sans-serif';
   const bodyFont = fontFamily
-    ? `"${fontFamily}", "IBM Plex Mono", monospace`
-    : '"IBM Plex Mono", monospace';
+    ? `"${fontFamily}", "Open Sans", sans-serif`
+    : '"Open Sans", sans-serif';
 
   const layout = computePosterTextLayout(
     resolvePosterTextVisibility(showPosterText, {

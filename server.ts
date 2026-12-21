@@ -35,6 +35,7 @@ import {
   shouldUseThinkingLow,
 } from "./server/geminiModels.ts";
 import { createDbRouter } from "./server/dbRoutes.ts";
+import { registerGpxStudioRoutes } from "./server/gpxStudioRoutes.ts";
 import { fetchBathymetryTerrariumPng } from "./server/bathymetryTiles.ts";
 import { findGpxRouteXmlByLookup } from "./src/db/catalog.ts";
 
@@ -1016,7 +1017,7 @@ async function startServer() {
   const app = express();
   const defaultJsonParser = express.json({ limit: "1mb" });
   app.use((req, res, next) => {
-    if (req.path.startsWith("/api/db")) {
+    if (req.path.startsWith("/api/db") || req.path.startsWith("/api/vision")) {
       next();
       return;
     }
@@ -1024,6 +1025,7 @@ async function startServer() {
   });
 
   app.use("/api/db", createDbRouter());
+  registerGpxStudioRoutes(app, createGeminiClient);
 
   app.get("/api/openfreemap/planet", async (req: Request, res: Response) => {
     try {

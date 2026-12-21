@@ -19,7 +19,7 @@
   color: #88b7d5;
 }
 
-label {
+label:where(:not(.gpx-studio-root *)) {
   display: block;
   margin-bottom: 9px;
   font-size: 0.84rem;
@@ -522,14 +522,14 @@ button.layout-unit-btn:focus-visible {
   color: #7ea5bc;
 }
 
-input,
-select,
-button {
+input:where(:not(.gpx-studio-root *)),
+select:where(:not(.gpx-studio-root *)),
+button:where(:not(.gpx-studio-root *)) {
   font: inherit;
 }
 
-input:not([type="checkbox"]):not([type="radio"]),
-select {
+input:not([type="checkbox"]):not([type="radio"]):where(:not(.gpx-studio-root *)),
+select:where(:not(.gpx-studio-root *)) {
   width: 100%;
   margin-top: 4px;
   border: 1px solid rgba(151, 183, 207, 0.26);
@@ -543,12 +543,12 @@ select {
     box-shadow 0.16s ease;
 }
 
-input::placeholder {
+input:where(:not(.gpx-studio-root *))::placeholder {
   color: #8ca8bc;
 }
 
-input:not([type="checkbox"]):not([type="radio"]):focus,
-select:focus {
+input:not([type="checkbox"]):not([type="radio"]):where(:not(.gpx-studio-root *)):focus,
+select:where(:not(.gpx-studio-root *)):focus {
   border-color: rgba(102, 174, 209, 0.82);
   box-shadow: 0 0 0 3px rgba(75, 149, 186, 0.24);
 }
@@ -3082,7 +3082,7 @@ button.export-map-btn:focus-visible {
   }
 }
 
-button {
+button:where(:not(.gpx-studio-root *)) {
   border: 1px solid transparent;
   border-radius: 11px;
   padding: 10px 12px;
@@ -3100,7 +3100,7 @@ button.icon-only-btn {
   justify-content: center;
 }
 
-button:not(:disabled):hover {
+button:where(:not(.gpx-studio-root *)):not(:disabled):hover {
   transform: translateY(-1px);
   filter: brightness(1.05);
 }
@@ -3121,12 +3121,12 @@ button.theme-card:focus-visible {
   width: 100%;
 }
 
-button:disabled {
+button:where(:not(.gpx-studio-root *)):disabled {
   opacity: 0.52;
   cursor: not-allowed;
 }
 
-button[type="submit"] {
+button[type="submit"]:where(:not(.gpx-studio-root *)) {
   background: linear-gradient(135deg, #1a6f8c, #2f8eaf);
   color: #f4fbff;
 }
@@ -3634,19 +3634,175 @@ button.route-card__summary {
 .route-card--static .route-card__summary--static {
   width: 100%;
   margin: 0;
-  padding: 10px 38px 10px 12px;
+  padding: 10px 26px 10px 12px;
   border-radius: 8px;
   color: #d8e8f4;
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   text-align: left;
 }
 
 .route-card--static .route-card__meta {
+  flex: 1 1 auto;
+  min-width: 0;
   align-items: flex-start;
   text-align: left;
+}
+
+.route-card--static.is-hidden .route-card__swatch,
+.route-card--static.is-hidden .route-card__meta {
+  opacity: 0.45;
+}
+
+.route-card--static.is-style-source {
+  border-color: rgba(112, 184, 222, 0.55);
+  background: rgba(54, 114, 152, 0.14);
+}
+
+.route-card__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+button.route-card__icon-btn {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(151, 183, 207, 0.24);
+  background: rgba(15, 29, 41, 0.82);
+  color: #b8d2e6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    border-color 0.14s ease,
+    background 0.14s ease,
+    color 0.14s ease;
+}
+
+button.route-card__icon-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+button.route-card__icon-btn:not(:disabled):hover,
+button.route-card__icon-btn:focus-visible {
+  transform: none;
+  filter: none;
+  border-color: rgba(112, 184, 222, 0.65);
+  background: rgba(34, 65, 88, 0.9);
+  color: #eef7fe;
+}
+
+button.route-card__icon-btn.is-active {
+  border-color: rgba(112, 184, 222, 0.72);
+  background: rgba(45, 118, 160, 0.34);
+  color: #dff3ff;
+}
+
+button.route-card__icon-btn.is-muted {
+  border-color: rgba(151, 183, 207, 0.16);
+  background: rgba(9, 18, 27, 0.6);
+  color: rgba(168, 191, 209, 0.55);
+}
+
+button.route-card__paste-btn {
+  height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(112, 184, 222, 0.55);
+  background: rgba(45, 118, 160, 0.28);
+  color: #dff3ff;
+  font-size: 0.72rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 0.14s ease,
+    background 0.14s ease,
+    color 0.14s ease;
+}
+
+button.route-card__paste-btn svg {
+  width: 11px;
+  height: 11px;
+}
+
+button.route-card__paste-btn:not(:disabled):hover,
+button.route-card__paste-btn:focus-visible {
+  transform: none;
+  filter: none;
+  border-color: rgba(138, 204, 240, 0.85);
+  background: rgba(58, 138, 182, 0.42);
+  color: #f3faff;
+}
+
+button.route-card__paste-btn.is-applied {
+  border-color: rgba(107, 216, 160, 0.65);
+  background: rgba(42, 122, 84, 0.34);
+  color: #d6fbe8;
+}
+
+.routes-style-clipboard {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(112, 184, 222, 0.36);
+  background: rgba(24, 54, 76, 0.45);
+  font-size: 0.74rem;
+  color: #d6ebf9;
+}
+
+.routes-style-clipboard__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+
+.routes-style-clipboard__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.routes-style-clipboard__clear {
+  margin: 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(151, 183, 207, 0.28);
+  background: rgba(11, 22, 34, 0.75);
+  color: #c5deef;
+  font-size: 0.7rem;
+  font-weight: 600;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+button.routes-style-clipboard__clear:not(:disabled):hover,
+button.routes-style-clipboard__clear:focus-visible {
+  transform: none;
+  filter: none;
+  border-color: rgba(112, 184, 222, 0.65);
+  background: rgba(34, 65, 88, 0.9);
+  color: #eef7fe;
 }
 
 .design-section__home {

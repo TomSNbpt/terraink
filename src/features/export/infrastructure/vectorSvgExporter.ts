@@ -1050,8 +1050,8 @@ export async function createVectorSvgBlobFromMap({
       const placedLabelBoxes: ClipRect[] = [];
       const seenLabels: { key: string; x: number; y: number }[] = [];
       const labelFontStack = fontFamily
-        ? `'${fontFamily}', 'Noto Sans', sans-serif`
-        : "'Noto Sans', 'Space Grotesk', sans-serif";
+        ? `'${fontFamily}', 'Open Sans', 'Noto Sans', sans-serif`
+        : "'Open Sans', 'Noto Sans', sans-serif";
 
       // Process symbol layers in reverse order (topmost layer first) to match
       // MapLibre's collision priority so higher-hierarchy labels always win.
@@ -1530,11 +1530,11 @@ export async function createVectorSvgBlobFromMap({
     const textElements: string[] = [];
     const textColor = theme.ui?.text || "#111111";
     const titleFontFamily = fontFamily
-      ? `'${fontFamily}', 'Space Grotesk', sans-serif`
-      : "'Space Grotesk', sans-serif";
+      ? `'${fontFamily}', 'Open Sans', sans-serif`
+      : "'Open Sans', sans-serif";
     const bodyFontFamily = fontFamily
-      ? `'${fontFamily}', 'IBM Plex Mono', monospace`
-      : "'IBM Plex Mono', monospace";
+      ? `'${fontFamily}', 'Open Sans', sans-serif`
+      : "'Open Sans', sans-serif";
 
     const dimScale = Math.max(
       0.45,

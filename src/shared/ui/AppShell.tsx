@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { usePosterContext } from "@/features/poster/ui/PosterContext";
 import {
   MAX_MARKER_SIZE,
@@ -16,6 +16,12 @@ import { useSwipeDown } from "@/shared/hooks/useSwipeDown";
 import { CheckIcon } from "@/shared/ui/Icons";
 import { useSessionAnalytics } from "@/features/export/application/useSessionAnalytics";
 import DatabaseManagerView from "@/features/db/ui/DatabaseManagerView";
+
+const GpxStudioView = lazy(() =>
+  import("@/features/gpx-studio/ui/GpxStudioView").then((m) => ({
+    default: m.GpxStudioView,
+  })),
+);
 
 function SettingsDrawer({
   mobileTab,
@@ -166,6 +172,13 @@ export default function AppShell() {
     [activeMarker, dispatch],
   );
 
+  const isDbOpen =
+    (desktopPanelOpen && desktopTab === "db") ||
+    (mobileDrawerOpen && mobileTab === "db");
+  const isGpxStudioOpen =
+    (desktopPanelOpen && desktopTab === "gpx-studio") ||
+    (mobileDrawerOpen && mobileTab === "gpx-studio");
+
   return (
     <div
       className="app-shell"
@@ -222,29 +235,49 @@ export default function AppShell() {
 
       <div className="desktop-left-panel">
         <div
-          className={`desktop-settings-slide${desktopPanelOpen && desktopTab !== "db" ? " is-open" : ""}`}
+          className={`desktop-settings-slide${desktopPanelOpen && desktopTab !== "db" && desktopTab !== "gpx-studio" ? " is-open" : ""}`}
         >
           <SettingsPanel activeTab={desktopTab} />
         </div>
       </div>
 
-      <PreviewPanel desktopPanelOpen={desktopPanelOpen && desktopTab !== "db"} />
+      <PreviewPanel
+        desktopPanelOpen={
+          desktopPanelOpen && desktopTab !== "db" && desktopTab !== "gpx-studio"
+        }
+      />
 
-      {mobileDrawerOpen && mobileTab !== "db" ? (
+      {mobileDrawerOpen && mobileTab !== "db" && mobileTab !== "gpx-studio" ? (
         <SettingsDrawer
           mobileTab={mobileTab}
           onClose={() => setMobileDrawerOpen(false)}
         />
       ) : null}
 
-      {(desktopPanelOpen && desktopTab === "db") ||
-      (mobileDrawerOpen && mobileTab === "db") ? (
+      {isDbOpen ? (
         <DatabaseManagerView
           onClose={() => {
             setDesktopPanelOpen(false);
             setMobileDrawerOpen(false);
           }}
         />
+      ) : null}
+
+      {isGpxStudioOpen ? (
+        <Suspense
+          fallback={
+            <div className="gpx-studio-overlay flex items-center justify-center bg-slate-50 text-sm font-medium text-slate-600">
+              Loading GPX Studio...
+            </div>
+          }
+        >
+          <GpxStudioView
+            onClose={() => {
+              setDesktopPanelOpen(false);
+              setMobileDrawerOpen(false);
+            }}
+          />
+        </Suspense>
       ) : null}
 
       {isMobileViewport && isMarkerEditorActive ? (
@@ -268,7 +301,9 @@ export default function AppShell() {
         isLocationVisible={mobileLocationRowVisible}
         onTabChange={handleMobileTabChange}
       />
-      <ExportFab isMobile={isMobileViewport} />
+      {!isDbOpen && !isGpxStudioOpen ? (
+        <ExportFab isMobile={isMobileViewport} />
+      ) : null}
 
       <AnnouncementModal />
     </div>
