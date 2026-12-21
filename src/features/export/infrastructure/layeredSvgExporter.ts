@@ -18,8 +18,15 @@ import {
   isRoute3dLayerId,
 } from "@/features/routes/infrastructure/maplibre3dRoutes";
 import { applyFades } from "@/features/poster/infrastructure/renderer/layers";
-import { drawPosterText } from "@/features/poster/infrastructure/renderer/typography";
+import {
+  drawPosterText,
+  drawPosterTextBoxes,
+} from "@/features/poster/infrastructure/renderer/typography";
 import { drawElevationProfileOnCanvas } from "@/features/poster/infrastructure/renderer/elevationProfileRenderer";
+import type {
+  PosterTextBox,
+  PosterTextMode,
+} from "@/features/poster/domain/textBoxes";
 import type { ResolvedTheme } from "@/features/theme/domain/types";
 import type { TrimRect } from "@/features/layout/domain/bleed";
 import {
@@ -44,6 +51,8 @@ interface LayeredSvgOptions {
   displayCity: string;
   displayCountry: string;
   fontFamily?: string;
+  posterTextMode?: PosterTextMode;
+  textBoxes?: PosterTextBox[];
   showPosterText: boolean;
   showPosterCity?: boolean;
   showPosterCountry?: boolean;
@@ -114,6 +123,8 @@ export async function createLayeredSvgBlobFromMap({
   displayCity,
   displayCountry,
   fontFamily,
+  posterTextMode = "classic",
+  textBoxes = [],
   showPosterText,
   showPosterCity,
   showPosterCountry,
@@ -371,35 +382,46 @@ export async function createLayeredSvgBlobFromMap({
     overlayLayers.push({
       id: "text",
       dataUrl: canvasToDataUrl(exportWidth, exportHeight, (ctx) => {
-        drawPosterText(
-          ctx,
-          exportWidth,
-          exportHeight,
-          theme,
-          { lat: center.lat, lon: center.lon },
-          displayCity,
-          displayCountry,
-          fontFamily,
-          showPosterText,
-          showOverlay,
-          includeCredits,
-          trimRect,
-          {
-            showCity: showPosterCity,
-            showCountry: showPosterCountry,
-            showCoords: showPosterCoords,
-          },
-          {
-            enabled: Boolean(posterTextPositionEnabled),
-            positionY: posterTextPositionY ?? 0,
-          },
-          posterTextScale,
-          {
-            enabled: Boolean(posterTextStrokeEnabled),
-            width: posterTextStrokeWidth,
-            color: posterTextStrokeColor,
-          },
-        );
+        if (posterTextMode === "custom") {
+          drawPosterTextBoxes(
+            ctx,
+            exportWidth,
+            exportHeight,
+            theme,
+            textBoxes,
+            trimRect,
+          );
+        } else {
+          drawPosterText(
+            ctx,
+            exportWidth,
+            exportHeight,
+            theme,
+            { lat: center.lat, lon: center.lon },
+            displayCity,
+            displayCountry,
+            fontFamily,
+            showPosterText,
+            showOverlay,
+            includeCredits,
+            trimRect,
+            {
+              showCity: showPosterCity,
+              showCountry: showPosterCountry,
+              showCoords: showPosterCoords,
+            },
+            {
+              enabled: Boolean(posterTextPositionEnabled),
+              positionY: posterTextPositionY ?? 0,
+            },
+            posterTextScale,
+            {
+              enabled: Boolean(posterTextStrokeEnabled),
+              width: posterTextStrokeWidth,
+              color: posterTextStrokeColor,
+            },
+          );
+        }
       }),
     });
 

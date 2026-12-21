@@ -43,6 +43,7 @@ export function captureSnapshotFromState(
     markerDefaults: state.markerDefaults,
     routes: state.routes,
     routeDefaults: state.routeDefaults,
+    textBoxes: state.textBoxes,
     guides: state.guides,
     showGuides: state.showGuides,
     bearing: Number.isFinite(bearing) ? bearing : 0,

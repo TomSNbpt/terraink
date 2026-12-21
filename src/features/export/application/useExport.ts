@@ -144,9 +144,24 @@ export function useExport() {
       dispatch({ type: "SET_EXPORT_STATUS", exporting: true });
 
       try {
-        // Ensure font is loaded before compositing text or elevation labels
-        if (form.showPosterText || form.elevationProfile.enabled) {
-          await ensureFont(form.fontFamily.trim() || "Open Sans");
+        // Ensure fonts are loaded before compositing text or elevation labels
+        const fontsToLoad = new Set<string>();
+        if (form.posterTextMode === "custom") {
+          for (const box of state.textBoxes) {
+            if (box.visible) {
+              fontsToLoad.add(box.fontFamily.trim() || "Open Sans");
+            }
+          }
+        } else if (form.showPosterText) {
+          fontsToLoad.add(form.fontFamily.trim() || "Open Sans");
+        }
+        if (form.elevationProfile.enabled) {
+          fontsToLoad.add(form.fontFamily.trim() || "Open Sans");
+        }
+        if (fontsToLoad.size > 0) {
+          await Promise.all(
+            Array.from(fontsToLoad).map((family) => ensureFont(family)),
+          );
         }
 
         // Resolve GPX/DEM elevation data before exporting when profile is active
@@ -241,6 +256,8 @@ export function useExport() {
             displayCity: form.displayCity || form.location || "",
             displayCountry: form.displayCountry || "",
             fontFamily: form.fontFamily.trim(),
+            posterTextMode: form.posterTextMode,
+            textBoxes: state.textBoxes,
             showPosterText: form.showPosterText,
             showPosterCity: form.showPosterCity,
             showPosterCountry: form.showPosterCountry,
@@ -317,6 +334,8 @@ export function useExport() {
           displayCity: form.displayCity || form.location || "",
           displayCountry: form.displayCountry || "",
           fontFamily: form.fontFamily.trim(),
+          posterTextMode: form.posterTextMode,
+          textBoxes: state.textBoxes,
           showPosterText: form.showPosterText,
           showPosterCity: form.showPosterCity,
           showPosterCountry: form.showPosterCountry,
@@ -386,6 +405,7 @@ export function useExport() {
       registerSuccessfulExport,
       state.markers,
       state.routes,
+      state.textBoxes,
       state.customMarkerIcons,
       state.userDefaults,
       state.showBleedPreview,

@@ -7856,3 +7856,320 @@ button.data-layer-subcount-btn.is-open {
 .theme-switch.theme-switch--sm input:checked + .theme-switch-track::after {
   transform: translateX(18px);
 }
+
+/* ── Poster Text Mode Switch & Custom Text Boxes Controls ── */
+
+.text-mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(151, 183, 207, 0.24);
+  border-radius: 9px;
+  background: rgba(8, 17, 26, 0.78);
+}
+
+button.text-mode-switch__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 8px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #8fb1c8;
+  font-size: 0.73rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+button.text-mode-switch__btn:hover {
+  color: #e4f3fc;
+  background: rgba(28, 53, 73, 0.55);
+  transform: none;
+  filter: none;
+}
+
+button.text-mode-switch__btn.is-active {
+  border-color: rgba(112, 199, 245, 0.55);
+  background: rgba(29, 64, 90, 0.94);
+  color: #ffffff;
+}
+
+.textbox-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.textbox-section__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.textbox-section__count {
+  font-size: 0.74rem;
+  color: #93b4cb;
+}
+
+button.textbox-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  margin: 0;
+  border: 1px solid rgba(112, 199, 245, 0.45);
+  border-radius: 8px;
+  background: rgba(24, 62, 88, 0.88);
+  color: #eef8ff;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.textbox-add-btn:hover {
+  background: rgba(33, 82, 114, 0.96);
+  border-color: rgba(132, 212, 255, 0.72);
+  transform: none;
+  filter: none;
+}
+
+button.textbox-add-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.textbox-empty-hint {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed rgba(151, 183, 207, 0.28);
+  border-radius: 9px;
+  background: rgba(10, 21, 31, 0.55);
+  color: #9bb8cd;
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.textbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.textbox-card {
+  border: 1px solid rgba(151, 183, 207, 0.24);
+  border-radius: 10px;
+  background: rgba(11, 23, 33, 0.78);
+  overflow: hidden;
+  transition: border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.textbox-card.is-selected {
+  border-color: rgba(94, 206, 255, 0.72);
+  box-shadow: 0 0 0 1px rgba(94, 206, 255, 0.22);
+}
+
+.textbox-card.is-hidden .textbox-card__title {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.textbox-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+button.textbox-card__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #e6f3fc;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.textbox-card__toggle:hover {
+  background: rgba(28, 53, 73, 0.45);
+  transform: none;
+  filter: none;
+}
+
+.textbox-card__swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+
+.textbox-card__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.textbox-card__chevron {
+  display: inline-flex;
+  color: #8fb1c8;
+  flex-shrink: 0;
+}
+
+.textbox-card__chevron svg {
+  width: 14px;
+  height: 14px;
+}
+
+.textbox-card__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+button.textbox-card__delete-btn:hover {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(127, 29, 29, 0.35);
+}
+
+.textbox-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-top: 1px solid rgba(151, 183, 207, 0.16);
+  background: rgba(8, 17, 26, 0.56);
+}
+
+.textbox-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.74rem;
+  color: #b7d2e6;
+}
+
+.textbox-textarea {
+  width: 100%;
+  min-height: 66px;
+  padding: 8px 10px;
+  border: 1px solid rgba(151, 183, 207, 0.28);
+  border-radius: 8px;
+  background: rgba(8, 18, 28, 0.85);
+  color: #eef7fe;
+  font-family: inherit;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.textbox-textarea:focus {
+  outline: none;
+  border-color: rgba(112, 199, 245, 0.72);
+  box-shadow: 0 0 0 2px rgba(94, 206, 255, 0.16);
+}
+
+.textbox-segmented {
+  display: grid;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid rgba(151, 183, 207, 0.22);
+  border-radius: 8px;
+  background: rgba(8, 17, 26, 0.72);
+}
+
+.textbox-segmented--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.textbox-segmented--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+button.textbox-segmented__btn {
+  height: 27px;
+  margin: 0;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #8fb1c8;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.textbox-segmented__btn:hover {
+  color: #e4f3fc;
+  background: rgba(28, 53, 73, 0.55);
+  transform: none;
+  filter: none;
+}
+
+button.textbox-segmented__btn.is-active {
+  border-color: rgba(112, 199, 245, 0.55);
+  background: rgba(29, 64, 90, 0.92);
+  color: #ffffff;
+}
+
+.textbox-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.textbox-inline-reset-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -4px;
+}
+
+.textbox-stroke-subpanel,
+.textbox-transform-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px;
+  border: 1px solid rgba(151, 183, 207, 0.18);
+  border-radius: 8px;
+  background: rgba(11, 23, 33, 0.65);
+}
+
+.textbox-transform-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #b7d2e6;
+}
+
+.textbox-transform-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+

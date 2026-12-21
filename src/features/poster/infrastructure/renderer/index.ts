@@ -1,5 +1,5 @@
 import { applyFades } from "./layers";
-import { drawPosterText } from "./typography";
+import { drawPosterText, drawPosterTextBoxes } from "./typography";
 import { drawElevationProfileOnCanvas } from "./elevationProfileRenderer";
 import { drawMarkersOnCanvas } from "@/features/markers/infrastructure/rendering";
 import { projectMarkerToCanvas } from "@/features/markers/infrastructure/projection";
@@ -28,6 +28,8 @@ export async function compositeExport(
     displayCity,
     displayCountry,
     fontFamily,
+    posterTextMode = "classic",
+    textBoxes = [],
     showPosterText = true,
     showPosterCity,
     showPosterCountry,
@@ -144,35 +146,39 @@ export async function compositeExport(
   }
 
   // 6. Poster text
-  drawPosterText(
-    ctx,
-    width,
-    height,
-    theme,
-    center,
-    displayCity,
-    displayCountry,
-    fontFamily,
-    showPosterText,
-    showOverlay,
-    includeCredits,
-    trimRect,
-    {
-      showCity: showPosterCity,
-      showCountry: showPosterCountry,
-      showCoords: showPosterCoords,
-    },
-    {
-      enabled: Boolean(posterTextPositionEnabled),
-      positionY: posterTextPositionY ?? 0,
-    },
-    posterTextScale,
-    {
-      enabled: Boolean(posterTextStrokeEnabled),
-      width: posterTextStrokeWidth,
-      color: posterTextStrokeColor,
-    },
-  );
+  if (posterTextMode === "custom") {
+    drawPosterTextBoxes(ctx, width, height, theme, textBoxes, trimRect);
+  } else {
+    drawPosterText(
+      ctx,
+      width,
+      height,
+      theme,
+      center,
+      displayCity,
+      displayCountry,
+      fontFamily,
+      showPosterText,
+      showOverlay,
+      includeCredits,
+      trimRect,
+      {
+        showCity: showPosterCity,
+        showCountry: showPosterCountry,
+        showCoords: showPosterCoords,
+      },
+      {
+        enabled: Boolean(posterTextPositionEnabled),
+        positionY: posterTextPositionY ?? 0,
+      },
+      posterTextScale,
+      {
+        enabled: Boolean(posterTextStrokeEnabled),
+        width: posterTextStrokeWidth,
+        color: posterTextStrokeColor,
+      },
+    );
+  }
 
   // 7. Elevation profile (can be displayed independently or alongside poster text)
   if (elevationProfile?.enabled && elevationProfileData) {
@@ -202,4 +208,4 @@ export async function compositeExport(
 
 export { resolveCanvasSize } from "./canvas";
 export { applyFades } from "./layers";
-export { drawPosterText } from "./typography";
+export { drawPosterText, drawPosterTextBoxes } from "./typography";

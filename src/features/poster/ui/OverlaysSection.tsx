@@ -29,6 +29,11 @@ import RoutesSection from "@/features/routes/ui/RoutesSection";
 import RouteStylingSection from "@/features/routes/ui/RouteStylingSection";
 import OverlayGradientEditor from "./OverlayGradientEditor";
 import ElevationProfileEditor from "./ElevationProfileEditor";
+import TextBoxesSection from "./TextBoxesSection";
+import type {
+  PosterTextBox,
+  PosterTextMode,
+} from "@/features/poster/domain/textBoxes";
 
 interface OverlaysSectionProps {
   form: PosterForm;
@@ -36,10 +41,18 @@ interface OverlaysSectionProps {
   effectiveTheme: ResolvedTheme;
   customColors: Record<string, string>;
   routes: Route[];
+  textBoxes: PosterTextBox[];
+  activeTextBoxId: string | null;
   onChange: (
     event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ) => void;
   onColorChange: (key: string, value: string) => void;
+  onPosterTextModeChange: (mode: PosterTextMode) => void;
+  onAddTextBox: (box: PosterTextBox) => void;
+  onUpdateTextBox: (id: string, changes: Partial<PosterTextBox>) => void;
+  onRemoveTextBox: (id: string) => void;
+  onDuplicateTextBox: (id: string) => void;
+  onSelectTextBox: (id: string | null) => void;
   onPosterTextScaleChange: (scale: number) => void;
   onPosterTextStrokeColorChange: (color: string) => void;
   onOverlayGradientsChange: (next: OverlayGradientsConfig) => void;
@@ -55,8 +68,16 @@ export default function OverlaysSection({
   effectiveTheme,
   customColors,
   routes,
+  textBoxes,
+  activeTextBoxId,
   onChange,
   onColorChange,
+  onPosterTextModeChange,
+  onAddTextBox,
+  onUpdateTextBox,
+  onRemoveTextBox,
+  onDuplicateTextBox,
+  onSelectTextBox,
   onPosterTextScaleChange,
   onPosterTextStrokeColorChange,
   onOverlayGradientsChange,
@@ -160,12 +181,53 @@ export default function OverlaysSection({
     void Promise.allSettled(families.map((family) => ensureFont(family)));
   }, [fontOptions]);
 
+  const isCustomTextMode = form.posterTextMode === "custom";
+
   return (
     <div className="overlays-section">
       {/* ── Title / Poster Text ── */}
       <section className="panel-block">
         <p className="section-summary-label">TITLE &amp; TEXT</p>
 
+        <div
+          className="text-mode-switch"
+          role="tablist"
+          aria-label="Poster text mode"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isCustomTextMode}
+            className={`text-mode-switch__btn${!isCustomTextMode ? " is-active" : ""}`}
+            onClick={() => onPosterTextModeChange("classic")}
+          >
+            City / State / Coords
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isCustomTextMode}
+            className={`text-mode-switch__btn${isCustomTextMode ? " is-active" : ""}`}
+            onClick={() => onPosterTextModeChange("custom")}
+          >
+            Custom Text Boxes
+          </button>
+        </div>
+
+        {isCustomTextMode ? (
+          <TextBoxesSection
+            textBoxes={textBoxes}
+            activeTextBoxId={activeTextBoxId}
+            effectiveTheme={effectiveTheme}
+            fontOptions={fontOptions}
+            onAddTextBox={onAddTextBox}
+            onUpdateTextBox={onUpdateTextBox}
+            onRemoveTextBox={onRemoveTextBox}
+            onDuplicateTextBox={onDuplicateTextBox}
+            onSelectTextBox={onSelectTextBox}
+          />
+        ) : (
+          <>
         <div className="field-grid keep-two-mobile">
           <label>
             Display city
@@ -468,6 +530,8 @@ export default function OverlaysSection({
             ) : null}
           </>
         ) : null}
+          </>
+        )}
       </section>
 
       {/* ── Gradients (Overlay) ── */}

@@ -37,6 +37,7 @@ import {
   cloneElevationProfile,
   type ElevationProfileConfig,
 } from "@/features/poster/domain/elevationProfile";
+import type { PosterTextMode } from "@/features/poster/domain/textBoxes";
 
 export interface LayerToggleSnapshot {
   includeLandcover: boolean;
@@ -85,6 +86,7 @@ export interface LayerToggleSnapshot {
 }
 
 export interface TypographyDesignSnapshot {
+  posterTextMode: PosterTextMode;
   showPosterText: boolean;
   showPosterCity: boolean;
   showPosterCountry: boolean;
@@ -218,6 +220,7 @@ export function captureThemeDesignBaseline(
       satelliteSaturation: form.satelliteSaturation,
     },
     typography: {
+      posterTextMode: form.posterTextMode,
       showPosterText: form.showPosterText,
       showPosterCity: form.showPosterCity,
       showPosterCountry: form.showPosterCountry,
@@ -365,6 +368,7 @@ export function isThemeDesignModified({
 
   const t = baseline.typography;
   if (
+    form.posterTextMode !== t.posterTextMode ||
     form.showPosterText !== t.showPosterText ||
     form.showPosterCity !== t.showPosterCity ||
     form.showPosterCountry !== t.showPosterCountry ||

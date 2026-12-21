@@ -21,7 +21,9 @@ import RouteEndpointsOverlay from "@/features/routes/ui/RouteEndpointsOverlay";
 import { withMaplibre3dRoutes } from "@/features/routes/infrastructure/maplibre3dRoutes";
 import GradientFades from "./GradientFades";
 import PosterTextOverlay from "./PosterTextOverlay";
+import PosterTextBoxesOverlay from "./PosterTextBoxesOverlay";
 import ElevationProfileOverlay from "./ElevationProfileOverlay";
+import type { PosterTextBox } from "@/features/poster/domain/textBoxes";
 import GuidesOverlay from "@/features/layout/ui/GuidesOverlay";
 import BleedOverlay from "@/features/layout/ui/BleedOverlay";
 import MapPrimaryControls, {
@@ -102,6 +104,8 @@ export default function PreviewPanel({
     userLocation,
     isMarkerEditorActive,
     activeMarkerId,
+    textBoxes,
+    activeTextBoxId,
   } = state;
   const hasVisibleMarkers = form.showCustomMarkers && state.markers.length > 0;
   const {
@@ -247,13 +251,20 @@ export default function PreviewPanel({
   }, [setContainerWidth]);
 
   useEffect(() => {
-    const family = form.fontFamily.trim();
-    if (!family) return;
+    const families = new Set<string>();
+    const mainFamily = form.fontFamily.trim();
+    if (mainFamily) families.add(mainFamily);
+    for (const box of textBoxes) {
+      const boxFamily = box.fontFamily.trim();
+      if (boxFamily) families.add(boxFamily);
+    }
 
-    void ensureFont(family).catch(() => {
-      // Ignore font loading failures; fallback stack remains in place.
-    });
-  }, [form.fontFamily]);
+    for (const family of families) {
+      void ensureFont(family).catch(() => {
+        // Ignore font loading failures; fallback stack remains in place.
+      });
+    }
+  }, [form.fontFamily, textBoxes]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -875,6 +886,27 @@ export default function PreviewPanel({
     [dispatch],
   );
 
+  const handleSelectTextBox = useCallback(
+    (textBoxId: string | null) => {
+      dispatch({ type: "SET_ACTIVE_TEXT_BOX", textBoxId });
+    },
+    [dispatch],
+  );
+
+  const handleUpdateTextBox = useCallback(
+    (textBoxId: string, changes: Partial<PosterTextBox>) => {
+      dispatch({ type: "UPDATE_TEXT_BOX", textBoxId, changes });
+    },
+    [dispatch],
+  );
+
+  const handleRemoveTextBox = useCallback(
+    (textBoxId: string) => {
+      dispatch({ type: "REMOVE_TEXT_BOX", textBoxId });
+    },
+    [dispatch],
+  );
+
   return (
     <section className="preview-panel">
       <div
@@ -1046,28 +1078,40 @@ export default function PreviewPanel({
             {isBleedPreviewActive ? (
               <BleedOverlay metrics={bleedMetrics} />
             ) : null}
-            <PosterTextOverlay
-              city={cityLabel}
-              country={countryLabel}
-              lat={formLat}
-              lon={formLon}
-              fontFamily={form.fontFamily}
-              textColor={displayTheme.ui.text}
-              bgColor={displayTheme.ui.bg}
-              landColor={displayTheme.map.land}
-              showPosterText={form.showPosterText}
-              showPosterCity={form.showPosterCity}
-              showPosterCountry={form.showPosterCountry}
-              showPosterCoords={form.showPosterCoords}
-              posterTextPositionEnabled={form.posterTextPositionEnabled}
-              posterTextPositionY={form.posterTextPositionY}
-              posterTextScale={form.posterTextScale}
-              posterTextStrokeEnabled={form.posterTextStrokeEnabled}
-              posterTextStrokeWidth={form.posterTextStrokeWidth}
-              posterTextStrokeColor={form.posterTextStrokeColor}
-              includeCredits={form.includeCredits}
-              showOverlay={form.showMarkers}
-            />
+            {form.posterTextMode === "custom" ? (
+              <PosterTextBoxesOverlay
+                textBoxes={textBoxes}
+                activeTextBoxId={activeTextBoxId}
+                themeTextColor={displayTheme.ui.text}
+                themeBgColor={displayTheme.ui.bg}
+                onSelect={handleSelectTextBox}
+                onUpdate={handleUpdateTextBox}
+                onRemove={handleRemoveTextBox}
+              />
+            ) : (
+              <PosterTextOverlay
+                city={cityLabel}
+                country={countryLabel}
+                lat={formLat}
+                lon={formLon}
+                fontFamily={form.fontFamily}
+                textColor={displayTheme.ui.text}
+                bgColor={displayTheme.ui.bg}
+                landColor={displayTheme.map.land}
+                showPosterText={form.showPosterText}
+                showPosterCity={form.showPosterCity}
+                showPosterCountry={form.showPosterCountry}
+                showPosterCoords={form.showPosterCoords}
+                posterTextPositionEnabled={form.posterTextPositionEnabled}
+                posterTextPositionY={form.posterTextPositionY}
+                posterTextScale={form.posterTextScale}
+                posterTextStrokeEnabled={form.posterTextStrokeEnabled}
+                posterTextStrokeWidth={form.posterTextStrokeWidth}
+                posterTextStrokeColor={form.posterTextStrokeColor}
+                includeCredits={form.includeCredits}
+                showOverlay={form.showMarkers}
+              />
+            )}
             <ElevationProfileOverlay
               config={form.elevationProfile}
               routes={displayRoutes}

@@ -34,6 +34,10 @@ import {
   clampPosterTextStrokeWidth,
 } from "@/features/poster/domain/textLayout";
 import {
+  normalizePosterTextMode,
+  sanitizePosterTextBoxes,
+} from "@/features/poster/domain/textBoxes";
+import {
   normalizeGoogleTerrain3dMode,
   normalizeSatelliteColorBands,
   normalizeSatelliteColorMode,
@@ -132,6 +136,9 @@ function normalizeSnapshot(
       : {}),
     ...(typeof rawForm.fontFamily === "string"
       ? { fontFamily: rawForm.fontFamily }
+      : {}),
+    ...(rawForm.posterTextMode === "classic" || rawForm.posterTextMode === "custom"
+      ? { posterTextMode: normalizePosterTextMode(rawForm.posterTextMode) }
       : {}),
     ...(() => {
       const hasLegacy = typeof rawForm.showPosterText === "boolean";
@@ -693,6 +700,8 @@ function normalizeSnapshot(
       ? (JSON.parse(JSON.stringify(raw.savedThemeFallback)) as PresetSnapshot["savedThemeFallback"])
       : undefined;
 
+  const textBoxes = sanitizePosterTextBoxes(raw.textBoxes);
+
   return {
     form: mergedForm,
     customColors,
@@ -701,6 +710,7 @@ function normalizeSnapshot(
     markerDefaults,
     routes,
     routeDefaults,
+    textBoxes,
     guides,
     showGuides,
     bearing,

@@ -26,6 +26,20 @@ import {
   clampPosterTextScale,
   clampPosterTextStrokeWidth,
 } from "@/features/poster/domain/textLayout";
+import {
+  clampTextBoxCoord,
+  clampTextBoxFontSize,
+  clampTextBoxLetterSpacing,
+  clampTextBoxLineHeight,
+  clampTextBoxOpacity,
+  clampTextBoxRotation,
+  createTextBoxId,
+  normalizePosterTextMode,
+  normalizeTextBoxAlign,
+  normalizeTextBoxWeight,
+  type PosterTextBox,
+  type PosterTextMode,
+} from "@/features/poster/domain/textBoxes";
 import { resolveDisplaySubtitle } from "@/features/location/domain/displaySubtitle";
 import type {
   MarkerDefaults,
@@ -103,6 +117,7 @@ export interface PosterForm {
   displayCountry: string;
   displayContinent: string;
   fontFamily: string;
+  posterTextMode: PosterTextMode;
   showPosterText: boolean;
   showPosterCity: boolean;
   showPosterCountry: boolean;
@@ -213,6 +228,8 @@ export interface PosterState {
   activeMarkerId: string | null;
   routes: Route[];
   routeDefaults: RouteDefaults;
+  textBoxes: PosterTextBox[];
+  activeTextBoxId: string | null;
   guides: LayoutGuide[];
   showGuides: boolean;
   showCenterGuides: boolean;
@@ -332,6 +349,17 @@ export type PosterAction =
   | { type: "RENAME_PRESET"; presetId: string; name: string }
   | { type: "REMOVE_PRESET"; presetId: string }
   | { type: "SET_DEFAULT_PRESET"; snapshot: PresetSnapshot }
+  | { type: "SET_POSTER_TEXT_MODE"; mode: PosterTextMode }
+  | { type: "ADD_TEXT_BOX"; textBox: PosterTextBox; select?: boolean }
+  | {
+      type: "UPDATE_TEXT_BOX";
+      textBoxId: string;
+      changes: Partial<PosterTextBox>;
+    }
+  | { type: "REMOVE_TEXT_BOX"; textBoxId: string }
+  | { type: "DUPLICATE_TEXT_BOX"; textBoxId: string }
+  | { type: "SET_ACTIVE_TEXT_BOX"; textBoxId: string | null }
+  | { type: "CLEAR_TEXT_BOXES" }
   | { type: "APPLY_PRESET"; presetId: string };
 
 /* ────── Reducer ────── */
@@ -1500,6 +1528,8 @@ export function posterReducer(
         markerDefaults: snap.markerDefaults,
         routes: snap.routes,
         routeDefaults: snap.routeDefaults,
+        textBoxes: snap.textBoxes ?? [],
+        activeTextBoxId: null,
         guides: snap.guides,
         showGuides: snap.showGuides,
         targetBearing:
@@ -1527,6 +1557,115 @@ export function posterReducer(
         error: "",
       };
     }
+
+    case "SET_POSTER_TEXT_MODE": {
+      const nextMode = normalizePosterTextMode(action.mode);
+      return {
+        ...state,
+        form: {
+          ...state.form,
+          posterTextMode: nextMode,
+        },
+        activeTextBoxId: nextMode === "custom" ? state.activeTextBoxId : null,
+      };
+    }
+
+    case "ADD_TEXT_BOX":
+      return {
+        ...state,
+        form:
+          state.form.posterTextMode === "custom"
+            ? state.form
+            : { ...state.form, posterTextMode: "custom" },
+        textBoxes: [...state.textBoxes, action.textBox],
+        activeTextBoxId:
+          action.select !== false ? action.textBox.id : state.activeTextBoxId,
+      };
+
+    case "UPDATE_TEXT_BOX":
+      return {
+        ...state,
+        textBoxes: state.textBoxes.map((box) => {
+          if (box.id !== action.textBoxId) return box;
+          const c = action.changes;
+          return {
+            ...box,
+            ...c,
+            id: box.id,
+            x: typeof c.x === "number" ? clampTextBoxCoord(c.x) : box.x,
+            y: typeof c.y === "number" ? clampTextBoxCoord(c.y) : box.y,
+            fontSize:
+              typeof c.fontSize === "number"
+                ? clampTextBoxFontSize(c.fontSize)
+                : box.fontSize,
+            rotation:
+              typeof c.rotation === "number"
+                ? clampTextBoxRotation(c.rotation)
+                : box.rotation,
+            fontWeight:
+              c.fontWeight !== undefined
+                ? normalizeTextBoxWeight(c.fontWeight)
+                : box.fontWeight,
+            opacity:
+              typeof c.opacity === "number"
+                ? clampTextBoxOpacity(c.opacity)
+                : box.opacity,
+            align:
+              c.align !== undefined ? normalizeTextBoxAlign(c.align) : box.align,
+            lineHeight:
+              typeof c.lineHeight === "number"
+                ? clampTextBoxLineHeight(c.lineHeight)
+                : box.lineHeight,
+            letterSpacing:
+              typeof c.letterSpacing === "number"
+                ? clampTextBoxLetterSpacing(c.letterSpacing)
+                : box.letterSpacing,
+            strokeWidth:
+              typeof c.strokeWidth === "number"
+                ? clampPosterTextStrokeWidth(c.strokeWidth)
+                : box.strokeWidth,
+          };
+        }),
+      };
+
+    case "REMOVE_TEXT_BOX":
+      return {
+        ...state,
+        textBoxes: state.textBoxes.filter((box) => box.id !== action.textBoxId),
+        activeTextBoxId:
+          state.activeTextBoxId === action.textBoxId
+            ? null
+            : state.activeTextBoxId,
+      };
+
+    case "DUPLICATE_TEXT_BOX": {
+      const source = state.textBoxes.find((box) => box.id === action.textBoxId);
+      if (!source) return state;
+      const copy: PosterTextBox = {
+        ...source,
+        id: createTextBoxId(),
+        x: clampTextBoxCoord(source.x + 0.03),
+        y: clampTextBoxCoord(source.y + 0.03),
+      };
+      return {
+        ...state,
+        textBoxes: [...state.textBoxes, copy],
+        activeTextBoxId: copy.id,
+      };
+    }
+
+    case "SET_ACTIVE_TEXT_BOX":
+      return {
+        ...state,
+        activeTextBoxId: action.textBoxId,
+      };
+
+    case "CLEAR_TEXT_BOXES":
+      return {
+        ...state,
+        textBoxes: [],
+        activeTextBoxId: null,
+      };
 
     case "ADD_GUIDE":
       return {

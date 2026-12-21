@@ -11,6 +11,7 @@ import type {
   ElevationProfileConfig,
   ElevationProfileData,
 } from "./elevationProfile";
+import type { PosterTextBox, PosterTextMode } from "./textBoxes";
 
 export interface CanvasSize {
   width: number;
@@ -36,6 +37,8 @@ export interface ExportOptions {
   displayCountry: string;
   displayContinent?: string;
   fontFamily: string;
+  posterTextMode?: PosterTextMode;
+  textBoxes?: PosterTextBox[];
   showPosterText: boolean;
   showPosterCity?: boolean;
   showPosterCountry?: boolean;
@@ -70,6 +73,7 @@ export interface Typography {
   displayCountry: string;
   displayContinent?: string;
   fontFamily: string;
+  posterTextMode?: PosterTextMode;
   showPosterText: boolean;
   showPosterCity?: boolean;
   showPosterCountry?: boolean;

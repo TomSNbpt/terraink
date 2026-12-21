@@ -383,8 +383,28 @@ export default function SettingsPanel({
               effectiveTheme={effectiveTheme}
               customColors={state.customColors}
               routes={state.routes}
+              textBoxes={state.textBoxes}
+              activeTextBoxId={state.activeTextBoxId}
               onChange={handleChange}
               onColorChange={handleColorChange}
+              onPosterTextModeChange={(mode) =>
+                dispatch({ type: "SET_POSTER_TEXT_MODE", mode })
+              }
+              onAddTextBox={(textBox) =>
+                dispatch({ type: "ADD_TEXT_BOX", textBox, select: true })
+              }
+              onUpdateTextBox={(textBoxId, changes) =>
+                dispatch({ type: "UPDATE_TEXT_BOX", textBoxId, changes })
+              }
+              onRemoveTextBox={(textBoxId) =>
+                dispatch({ type: "REMOVE_TEXT_BOX", textBoxId })
+              }
+              onDuplicateTextBox={(textBoxId) =>
+                dispatch({ type: "DUPLICATE_TEXT_BOX", textBoxId })
+              }
+              onSelectTextBox={(textBoxId) =>
+                dispatch({ type: "SET_ACTIVE_TEXT_BOX", textBoxId })
+              }
               onPosterTextScaleChange={(scale) =>
                 dispatch({
                   type: "SET_FIELD",

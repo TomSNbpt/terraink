@@ -995,3 +995,208 @@
   font-size: 0.68rem;
 }
 
+/* ── Custom flexible text boxes overlay (Photoshop-style direct manipulation) ── */
+
+.poster-textboxes-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  container-type: size;
+  overflow: hidden;
+}
+
+.poster-textbox-snap-guide {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.poster-textbox-snap-guide--x {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 0;
+  border-left: 1px dashed rgba(56, 189, 248, 0.92);
+  filter: drop-shadow(0 0 2px rgba(4, 10, 18, 0.85));
+}
+
+.poster-textbox-snap-guide--y {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 0;
+  border-top: 1px dashed rgba(56, 189, 248, 0.92);
+  filter: drop-shadow(0 0 2px rgba(4, 10, 18, 0.85));
+}
+
+.poster-textbox {
+  position: absolute;
+  pointer-events: auto;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  padding: 4px 8px;
+  min-width: 24px;
+  min-height: 20px;
+  z-index: 2;
+}
+
+.poster-textbox:hover:not(.is-selected):not(.is-inline-editing)::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border: 1px dashed rgba(94, 206, 255, 0.65);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.poster-textbox.is-selected {
+  z-index: 4;
+}
+
+.poster-textbox:active {
+  cursor: grabbing;
+}
+
+.poster-textbox.is-inline-editing {
+  cursor: text;
+  user-select: text;
+  z-index: 5;
+}
+
+.poster-textbox__content {
+  white-space: pre;
+  pointer-events: none;
+}
+
+.poster-textbox__inline-editor {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 1px dashed rgba(94, 206, 255, 0.9);
+  border-radius: 3px;
+  background: rgba(7, 15, 24, 0.28);
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  min-width: 80px;
+}
+
+.poster-textbox__frame {
+  position: absolute;
+  inset: -2px;
+  border: 1.5px solid rgba(94, 206, 255, 0.95);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(4, 10, 18, 0.65);
+  pointer-events: none;
+}
+
+.poster-textbox__scale-handle {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  padding: 0;
+  border-radius: 2px;
+  border: 1.5px solid #0b1926;
+  background: #e6f6ff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+  z-index: 3;
+}
+
+.poster-textbox__scale-handle:hover {
+  background: #5eceff;
+  transform: scale(1.18);
+}
+
+.poster-textbox__scale-handle--nw {
+  top: -7px;
+  left: -7px;
+  cursor: nwse-resize;
+}
+
+.poster-textbox__scale-handle--ne {
+  top: -7px;
+  right: -7px;
+  cursor: nesw-resize;
+}
+
+.poster-textbox__scale-handle--sw {
+  bottom: -7px;
+  left: -7px;
+  cursor: nesw-resize;
+}
+
+.poster-textbox__scale-handle--se {
+  bottom: -7px;
+  right: -7px;
+  cursor: nwse-resize;
+}
+
+.poster-textbox__rotate-stem {
+  position: absolute;
+  left: 50%;
+  top: -22px;
+  width: 1.5px;
+  height: 20px;
+  transform: translateX(-50%);
+  background: rgba(94, 206, 255, 0.92);
+  box-shadow: 0 0 2px rgba(4, 10, 18, 0.75);
+  pointer-events: none;
+}
+
+.poster-textbox__rotate-handle {
+  position: absolute;
+  left: 50%;
+  top: -36px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  border: 1.5px solid #0b1926;
+  background: #e6f6ff;
+  color: #0b1926;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+  z-index: 3;
+}
+
+.poster-textbox__rotate-handle:hover {
+  background: #5eceff;
+}
+
+.poster-textbox__rotate-handle:active {
+  cursor: grabbing;
+}
+
+.poster-textbox__rotate-handle svg {
+  width: 12px;
+  height: 12px;
+}
+
+.poster-textbox__badge {
+  position: absolute;
+  left: 50%;
+  bottom: -28px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(7, 15, 24, 0.9);
+  border: 1px solid rgba(94, 206, 255, 0.65);
+  color: #e6f6ff;
+  font-family: "Spline Sans Mono", monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 6;
+}
+
+

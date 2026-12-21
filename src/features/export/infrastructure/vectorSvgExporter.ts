@@ -59,6 +59,15 @@ import type {
   ElevationProfileData,
 } from "@/features/poster/domain/elevationProfile";
 import { buildElevationProfileSvgGroup } from "@/features/poster/infrastructure/renderer/elevationProfileRenderer";
+import {
+  getTextBoxSummaryTitle,
+  resolveTextBoxColor,
+  resolveTextBoxDisplayText,
+  resolveTextBoxFontStack,
+  resolveTextBoxStrokeColor,
+  type PosterTextBox,
+  type PosterTextMode,
+} from "@/features/poster/domain/textBoxes";
 
 interface VectorSvgOptions {
   map: MaplibreMap;
@@ -69,6 +78,8 @@ interface VectorSvgOptions {
   displayCity: string;
   displayCountry: string;
   fontFamily?: string;
+  posterTextMode?: PosterTextMode;
+  textBoxes?: PosterTextBox[];
   showPosterText: boolean;
   showPosterCity?: boolean;
   showPosterCountry?: boolean;
@@ -794,6 +805,8 @@ export async function createVectorSvgBlobFromMap({
   displayCity,
   displayCountry,
   fontFamily,
+  posterTextMode = "classic",
+  textBoxes = [],
   showPosterText,
   showPosterCity,
   showPosterCountry,
@@ -1541,67 +1554,169 @@ export async function createVectorSvgBlobFromMap({
       Math.min(tw, th) / TEXT_DIMENSION_REFERENCE_PX,
     );
 
-    const textLayout = computePosterTextLayout(
-      resolvePosterTextVisibility(showPosterText, {
-        showCity: showPosterCity,
-        showCountry: showPosterCountry,
-        showCoords: showPosterCoords,
-      }),
-      {
-        enabled: Boolean(posterTextPositionEnabled),
-        positionY: posterTextPositionY ?? 0,
-      },
-      posterTextScale,
-    );
+    if (posterTextMode === "custom") {
+      const measureCanvas =
+        typeof document !== "undefined"
+          ? document.createElement("canvas")
+          : null;
+      const measureCtx = measureCanvas?.getContext("2d") ?? null;
 
-    if (textLayout.hasAnyText) {
-      const cityLabel = formatCityLabel(displayCity);
-      const cityFontSize =
-        CITY_FONT_BASE_PX *
-        dimScale *
-        computeCityFontScale(displayCity) *
-        textLayout.fontScale;
-      const countryFontSize =
-        COUNTRY_FONT_BASE_PX * dimScale * textLayout.fontScale;
-      const coordinateFontSize =
-        COORDS_FONT_BASE_PX * dimScale * textLayout.fontScale;
-      const centerX = tx + tw * 0.5;
-      const cityY = ty + th * textLayout.cityYRatio;
-      const lineY = ty + th * textLayout.dividerYRatio;
-      const countryY = ty + th * textLayout.countryYRatio;
-      const coordinatesY = ty + th * textLayout.coordsYRatio;
+      textBoxes.forEach((box, boxIdx) => {
+        if (!box.visible) return;
+        const displayText = resolveTextBoxDisplayText(box);
+        const lines = displayText.split(/\r?\n/);
+        if (lines.every((line) => line.length === 0)) return;
 
-      const strokeActive = Boolean(posterTextStrokeEnabled);
-      const strokeEm = strokeActive
-        ? posterTextStrokeWidthToEm(posterTextStrokeWidth)
-        : 0;
-      const strokeColor = strokeActive
-        ? resolvePosterTextStrokeColor(posterTextStrokeColor, theme.ui?.bg)
-        : "";
-      const strokeAttrs = (fontSize: number) =>
-        strokeActive
-          ? ` stroke="${escapeXml(strokeColor)}" stroke-width="${fmt(fontSize * strokeEm)}" stroke-linejoin="round" paint-order="stroke fill"`
+        const fontSizePx = box.fontSize * dimScale;
+        const svgFontFamily = resolveTextBoxFontStack(box.fontFamily, "'");
+        const canvasFontFamily = resolveTextBoxFontStack(box.fontFamily, '"');
+        const fillColor = resolveTextBoxColor(box.color, theme.ui?.text);
+        const strokeActive = Boolean(box.strokeEnabled);
+        const strokeEm = strokeActive
+          ? posterTextStrokeWidthToEm(box.strokeWidth)
+          : 0;
+        const strokePx = strokeActive ? fontSizePx * strokeEm : 0;
+        const strokeColor = strokeActive
+          ? resolveTextBoxStrokeColor(box.strokeColor, theme.ui?.bg)
           : "";
+        const letterSpacingPx = box.letterSpacing * fontSizePx;
+        const lineStep = fontSizePx * box.lineHeight;
+        const totalHeight = (lines.length - 1) * lineStep;
 
-      if (textLayout.showCity) {
-        textElements.push(
-          `  <text x="${fmt(centerX)}" y="${fmt(cityY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}"${strokeAttrs(cityFontSize)} font-family="${escapeXml(titleFontFamily)}" font-size="${fmt(cityFontSize)}" font-weight="700">${escapeXml(cityLabel)}</text>`,
-        );
-      }
-      if (textLayout.showDivider) {
-        textElements.push(
-          `  <line x1="${fmt(tx + tw * 0.4)}" y1="${fmt(lineY)}" x2="${fmt(tx + tw * 0.6)}" y2="${fmt(lineY)}" stroke="${escapeXml(textColor)}" stroke-width="${fmt(3 * dimScale * Math.sqrt(textLayout.fontScale))}" />`,
-        );
-      }
-      if (textLayout.showCountry) {
-        textElements.push(
-          `  <text x="${fmt(centerX)}" y="${fmt(countryY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}"${strokeAttrs(countryFontSize)} font-family="${escapeXml(titleFontFamily)}" font-size="${fmt(countryFontSize)}" font-weight="300">${escapeXml(displayCountry.toUpperCase())}</text>`,
-        );
-      }
-      if (textLayout.showCoords) {
-        textElements.push(
-          `  <text x="${fmt(centerX)}" y="${fmt(coordinatesY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}"${strokeAttrs(coordinateFontSize)} opacity="0.75" font-family="${escapeXml(bodyFontFamily)}" font-size="${fmt(coordinateFontSize)}" font-weight="400">${escapeXml(formatCoordinates(center.lat, center.lon))}</text>`,
-        );
+        let maxLineWidth = 0;
+        if (measureCtx) {
+          measureCtx.font = `${box.fontWeight} ${fontSizePx}px ${canvasFontFamily}`;
+          for (const line of lines) {
+            if (!line) continue;
+            const chars = Array.from(line);
+            const rawWidth =
+              Math.abs(letterSpacingPx) < 0.01 || chars.length <= 1
+                ? measureCtx.measureText(line).width
+                : chars.reduce(
+                    (sum, ch) => sum + measureCtx.measureText(ch).width,
+                    0,
+                  ) +
+                  (chars.length - 1) * letterSpacingPx;
+            if (rawWidth > maxLineWidth) maxLineWidth = rawWidth;
+          }
+        } else {
+          for (const line of lines) {
+            const est =
+              line.length * (fontSizePx * 0.56 + Math.max(0, letterSpacingPx));
+            if (est > maxLineWidth) maxLineWidth = est;
+          }
+        }
+
+        const anchor =
+          box.align === "left"
+            ? "start"
+            : box.align === "right"
+              ? "end"
+              : "middle";
+        const anchorX =
+          box.align === "left"
+            ? -maxLineWidth / 2
+            : box.align === "right"
+              ? maxLineWidth / 2
+              : 0;
+
+        const cx = tx + tw * box.x;
+        const cy = ty + th * box.y;
+        const transform =
+          Math.abs(box.rotation) > 0.01
+            ? `translate(${fmt(cx)}, ${fmt(cy)}) rotate(${fmt(box.rotation)})`
+            : `translate(${fmt(cx)}, ${fmt(cy)})`;
+
+        const opacityAttr =
+          box.opacity < 0.999 ? ` opacity="${fmt(box.opacity)}"` : "";
+        const strokeAttr =
+          strokeActive && strokePx > 0
+            ? ` stroke="${escapeXml(strokeColor)}" stroke-width="${fmt(strokePx)}" stroke-linejoin="round" paint-order="stroke fill"`
+            : "";
+        const letterSpacingAttr =
+          Math.abs(letterSpacingPx) >= 0.05
+            ? ` letter-spacing="${fmt(letterSpacingPx)}"`
+            : "";
+
+        const label = escapeXml(getTextBoxSummaryTitle(box, boxIdx));
+        const lineNodes: string[] = [];
+        lines.forEach((line, lineIdx) => {
+          if (!line) return;
+          const lineY = -totalHeight / 2 + lineIdx * lineStep;
+          lineNodes.push(
+            `    <text x="${fmt(anchorX)}" y="${fmt(lineY)}" dy="0.35em" text-anchor="${anchor}" fill="${escapeXml(fillColor)}"${strokeAttr}${letterSpacingAttr} font-family="${escapeXml(svgFontFamily)}" font-size="${fmt(fontSizePx)}" font-weight="${box.fontWeight}" xml:space="preserve">${escapeXml(line)}</text>`,
+          );
+        });
+
+        if (lineNodes.length > 0) {
+          textElements.push(
+            `  <g id="textbox-${boxIdx + 1}" inkscape:label="${label}" data-name="${label}" transform="${transform}"${opacityAttr}>\n${lineNodes.join("\n")}\n  </g>`,
+          );
+        }
+      });
+    } else {
+      const textLayout = computePosterTextLayout(
+        resolvePosterTextVisibility(showPosterText, {
+          showCity: showPosterCity,
+          showCountry: showPosterCountry,
+          showCoords: showPosterCoords,
+        }),
+        {
+          enabled: Boolean(posterTextPositionEnabled),
+          positionY: posterTextPositionY ?? 0,
+        },
+        posterTextScale,
+      );
+
+      if (textLayout.hasAnyText) {
+        const cityLabel = formatCityLabel(displayCity);
+        const cityFontSize =
+          CITY_FONT_BASE_PX *
+          dimScale *
+          computeCityFontScale(displayCity) *
+          textLayout.fontScale;
+        const countryFontSize =
+          COUNTRY_FONT_BASE_PX * dimScale * textLayout.fontScale;
+        const coordinateFontSize =
+          COORDS_FONT_BASE_PX * dimScale * textLayout.fontScale;
+        const centerX = tx + tw * 0.5;
+        const cityY = ty + th * textLayout.cityYRatio;
+        const lineY = ty + th * textLayout.dividerYRatio;
+        const countryY = ty + th * textLayout.countryYRatio;
+        const coordinatesY = ty + th * textLayout.coordsYRatio;
+
+        const strokeActive = Boolean(posterTextStrokeEnabled);
+        const strokeEm = strokeActive
+          ? posterTextStrokeWidthToEm(posterTextStrokeWidth)
+          : 0;
+        const strokeColor = strokeActive
+          ? resolvePosterTextStrokeColor(posterTextStrokeColor, theme.ui?.bg)
+          : "";
+        const strokeAttrs = (fontSize: number) =>
+          strokeActive
+            ? ` stroke="${escapeXml(strokeColor)}" stroke-width="${fmt(fontSize * strokeEm)}" stroke-linejoin="round" paint-order="stroke fill"`
+            : "";
+
+        if (textLayout.showCity) {
+          textElements.push(
+            `  <text x="${fmt(centerX)}" y="${fmt(cityY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}"${strokeAttrs(cityFontSize)} font-family="${escapeXml(titleFontFamily)}" font-size="${fmt(cityFontSize)}" font-weight="700">${escapeXml(cityLabel)}</text>`,
+          );
+        }
+        if (textLayout.showDivider) {
+          textElements.push(
+            `  <line x1="${fmt(tx + tw * 0.4)}" y1="${fmt(lineY)}" x2="${fmt(tx + tw * 0.6)}" y2="${fmt(lineY)}" stroke="${escapeXml(textColor)}" stroke-width="${fmt(3 * dimScale * Math.sqrt(textLayout.fontScale))}" />`,
+          );
+        }
+        if (textLayout.showCountry) {
+          textElements.push(
+            `  <text x="${fmt(centerX)}" y="${fmt(countryY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}"${strokeAttrs(countryFontSize)} font-family="${escapeXml(titleFontFamily)}" font-size="${fmt(countryFontSize)}" font-weight="300">${escapeXml(displayCountry.toUpperCase())}</text>`,
+          );
+        }
+        if (textLayout.showCoords) {
+          textElements.push(
+            `  <text x="${fmt(centerX)}" y="${fmt(coordinatesY)}" dy="0.35em" text-anchor="middle" fill="${escapeXml(textColor)}"${strokeAttrs(coordinateFontSize)} opacity="0.75" font-family="${escapeXml(bodyFontFamily)}" font-size="${fmt(coordinateFontSize)}" font-weight="400">${escapeXml(formatCoordinates(center.lat, center.lon))}</text>`,
+          );
+        }
       }
     }
 
