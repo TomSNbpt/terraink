@@ -177,6 +177,7 @@ export function useExport() {
               ? getAllMarkerIcons(state.customMarkerIcons)
               : [],
             routes: visibleRoutes,
+            artisticRendering: form.artisticRendering,
             trimRect,
             bleedOptions,
           });

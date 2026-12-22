@@ -5,15 +5,18 @@ import {
   LockedEntityError,
   NotFoundEntityError,
   ValidationEntityError,
+  bulkDataSourcesAction,
   bulkGpxRoutesAction,
   bulkLayoutsAction,
   bulkProductsAction,
   bulkThemesAction,
   bulkUploadedMarkersAction,
+  createDataSource,
   createLayout,
   createProduct,
   createTheme,
   createUploadedMarker,
+  deleteDataSource,
   deleteGpxRoute,
   deleteLayout,
   deleteProduct,
@@ -23,6 +26,7 @@ import {
   findGpxRouteXmlByLookup,
   getBootstrapCatalog,
   updateAppSettings,
+  updateDataSource,
   updateGpxRoute,
   updateLayout,
   updateProduct,
@@ -30,6 +34,7 @@ import {
   updateUploadedMarker,
   upsertGpxRoute,
 } from "../src/db/catalog.ts";
+import { invalidateBathymetryTileCache } from "./bathymetryTiles.ts";
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -665,6 +670,168 @@ export function createDbRouter() {
         res.json(result);
       } catch (error) {
         handleDbRouteError(res, error, "Failed to delete product.");
+      }
+    },
+  );
+
+  // Data Sources (Elevation / Bathymetry)
+  router.post(
+    "/data-sources",
+    smallJson,
+    requireAuth,
+    async (req: AuthRequest, res: Response) => {
+      try {
+        const body = req.body as Record<string, unknown>;
+        if (
+          !isPlainRecord(body) ||
+          typeof body.id !== "string" ||
+          !body.id.trim() ||
+          typeof body.name !== "string" ||
+          !body.name.trim() ||
+          typeof body.endpointUrl !== "string" ||
+          !body.endpointUrl.trim()
+        ) {
+          throw new ValidationEntityError(
+            "Data source requires id, name, and endpointUrl.",
+          );
+        }
+        const saved = await createDataSource({
+          id: body.id.trim(),
+          name: body.name.trim(),
+          category:
+            typeof body.category === "string" ? body.category : undefined,
+          providerType:
+            typeof body.providerType === "string"
+              ? body.providerType
+              : undefined,
+          endpointUrl: body.endpointUrl.trim(),
+          regionLabel:
+            typeof body.regionLabel === "string" ? body.regionLabel : "",
+          bboxWest:
+            body.bboxWest !== undefined ? Number(body.bboxWest) : undefined,
+          bboxSouth:
+            body.bboxSouth !== undefined ? Number(body.bboxSouth) : undefined,
+          bboxEast:
+            body.bboxEast !== undefined ? Number(body.bboxEast) : undefined,
+          bboxNorth:
+            body.bboxNorth !== undefined ? Number(body.bboxNorth) : undefined,
+          depthUnit:
+            typeof body.depthUnit === "string" ? body.depthUnit : undefined,
+          minField:
+            typeof body.minField === "string" ? body.minField : undefined,
+          maxField:
+            typeof body.maxField === "string" ? body.maxField : undefined,
+          priority:
+            body.priority !== undefined ? Number(body.priority) : undefined,
+          enabled: body.enabled !== false,
+          notes: typeof body.notes === "string" ? body.notes : "",
+          isLocked: body.isLocked === true,
+        });
+        invalidateBathymetryTileCache();
+        res.status(201).json({ dataSource: saved });
+      } catch (error) {
+        handleDbRouteError(res, error, "Failed to save data source.");
+      }
+    },
+  );
+
+  router.post(
+    "/data-sources/bulk",
+    smallJson,
+    requireAuth,
+    async (req: AuthRequest, res: Response) => {
+      try {
+        const { action, ids, confirmLocked } = parseBulkPayload(req.body);
+        const result = await bulkDataSourcesAction(action, ids, confirmLocked);
+        invalidateBathymetryTileCache();
+        res.json(result);
+      } catch (error) {
+        handleDbRouteError(res, error, "Bulk data source update failed.");
+      }
+    },
+  );
+
+  router.patch(
+    "/data-sources/:id",
+    smallJson,
+    requireAuth,
+    async (req: AuthRequest, res: Response) => {
+      try {
+        const id = String(req.params.id ?? "").trim();
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const updated = await updateDataSource(
+          id,
+          {
+            ...(typeof body.name === "string" ? { name: body.name } : {}),
+            ...(typeof body.category === "string"
+              ? { category: body.category }
+              : {}),
+            ...(typeof body.providerType === "string"
+              ? { providerType: body.providerType }
+              : {}),
+            ...(typeof body.endpointUrl === "string"
+              ? { endpointUrl: body.endpointUrl }
+              : {}),
+            ...(typeof body.regionLabel === "string"
+              ? { regionLabel: body.regionLabel }
+              : {}),
+            ...(body.bboxWest !== undefined
+              ? { bboxWest: Number(body.bboxWest) }
+              : {}),
+            ...(body.bboxSouth !== undefined
+              ? { bboxSouth: Number(body.bboxSouth) }
+              : {}),
+            ...(body.bboxEast !== undefined
+              ? { bboxEast: Number(body.bboxEast) }
+              : {}),
+            ...(body.bboxNorth !== undefined
+              ? { bboxNorth: Number(body.bboxNorth) }
+              : {}),
+            ...(typeof body.depthUnit === "string"
+              ? { depthUnit: body.depthUnit }
+              : {}),
+            ...(typeof body.minField === "string"
+              ? { minField: body.minField }
+              : {}),
+            ...(typeof body.maxField === "string"
+              ? { maxField: body.maxField }
+              : {}),
+            ...(body.priority !== undefined
+              ? { priority: Number(body.priority) }
+              : {}),
+            ...(typeof body.enabled === "boolean"
+              ? { enabled: body.enabled }
+              : {}),
+            ...(typeof body.notes === "string" ? { notes: body.notes } : {}),
+            ...(typeof body.isLocked === "boolean"
+              ? { isLocked: body.isLocked }
+              : {}),
+          },
+          body.confirmLocked === true,
+        );
+        invalidateBathymetryTileCache();
+        res.json({ dataSource: updated });
+      } catch (error) {
+        handleDbRouteError(res, error, "Failed to update data source.");
+      }
+    },
+  );
+
+  router.delete(
+    "/data-sources/:id",
+    smallJson,
+    requireAuth,
+    async (req: AuthRequest, res: Response) => {
+      try {
+        const id = String(req.params.id ?? "").trim();
+        const confirmLocked =
+          (req.body as { confirmLocked?: unknown })?.confirmLocked === true ||
+          req.query.confirmLocked === "true";
+        const result = await deleteDataSource(id, confirmLocked);
+        invalidateBathymetryTileCache();
+        res.json(result);
+      } catch (error) {
+        handleDbRouteError(res, error, "Failed to delete data source.");
       }
     },
   );

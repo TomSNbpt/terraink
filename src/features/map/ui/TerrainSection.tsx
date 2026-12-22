@@ -44,11 +44,23 @@ import {
   type PapercutBathyPalette,
   type PapercutPalette,
 } from "@/features/map/infrastructure/papercutTerrain";
+import {
+  TERRAIN_STYLE_OPTIONS,
+  WATERCOLOR_BRUSH_STYLE_OPTIONS,
+  inferTerrainStyleFromFlags,
+  normalizeWatercolorBrushStyle,
+  normalizeWatercolorEdgeBleed,
+  normalizeWatercolorPaperGrain,
+  normalizeWatercolorPigmentPooling,
+  type TerrainStyle,
+  type WatercolorBrushStyle,
+} from "@/features/map/infrastructure/watercolorTerrain";
 import { normalizeHexColor } from "@/shared/utils/color";
 import { EyedropperIcon } from "@/shared/ui/Icons";
 import { useEyedropper } from "@/features/theme/ui/EyedropperContext";
 
 export interface TerrainFormFields {
+  terrainStyle: TerrainStyle;
   includeTerrain3d: boolean;
   googleTerrain3dMode: GoogleTerrain3dMode;
   includeHillshade: boolean;
@@ -88,6 +100,12 @@ export interface TerrainFormFields {
   papercutBathyMinDepth: string;
   papercutBathyShallowColor: string;
   papercutBathyDeepColor: string;
+  includeWatercolor: boolean;
+  includeWatercolorBathy: boolean;
+  watercolorBrushStyle: WatercolorBrushStyle;
+  watercolorEdgeBleed: string;
+  watercolorPigmentPooling: string;
+  watercolorPaperGrain: string;
 }
 
 interface TerrainSectionProps {
@@ -261,6 +279,24 @@ export default function TerrainSection({
   const bathyMinDepthTimerRef = useRef<number | null>(null);
   const pendingBathyMinDepthRef = useRef<string | null>(null);
 
+  const [localWatercolorBleed, setLocalWatercolorBleed] = useState(
+    form.watercolorEdgeBleed,
+  );
+  const watercolorBleedTimerRef = useRef<number | null>(null);
+  const pendingWatercolorBleedRef = useRef<string | null>(null);
+
+  const [localWatercolorPooling, setLocalWatercolorPooling] = useState(
+    form.watercolorPigmentPooling,
+  );
+  const watercolorPoolingTimerRef = useRef<number | null>(null);
+  const pendingWatercolorPoolingRef = useRef<string | null>(null);
+
+  const [localWatercolorGrain, setLocalWatercolorGrain] = useState(
+    form.watercolorPaperGrain,
+  );
+  const watercolorGrainTimerRef = useRef<number | null>(null);
+  const pendingWatercolorGrainRef = useRef<string | null>(null);
+
   useEffect(() => {
     setLocalTerrainExaggeration(form.terrainExaggeration);
   }, [form.terrainExaggeration]);
@@ -310,6 +346,18 @@ export default function TerrainSection({
   }, [form.papercutBathyMinDepth]);
 
   useEffect(() => {
+    setLocalWatercolorBleed(form.watercolorEdgeBleed);
+  }, [form.watercolorEdgeBleed]);
+
+  useEffect(() => {
+    setLocalWatercolorPooling(form.watercolorPigmentPooling);
+  }, [form.watercolorPigmentPooling]);
+
+  useEffect(() => {
+    setLocalWatercolorGrain(form.watercolorPaperGrain);
+  }, [form.watercolorPaperGrain]);
+
+  useEffect(() => {
     return () => {
       if (exaggerationTimerRef.current !== null) {
         window.clearTimeout(exaggerationTimerRef.current);
@@ -346,6 +394,15 @@ export default function TerrainSection({
       }
       if (bathyMinDepthTimerRef.current !== null) {
         window.clearTimeout(bathyMinDepthTimerRef.current);
+      }
+      if (watercolorBleedTimerRef.current !== null) {
+        window.clearTimeout(watercolorBleedTimerRef.current);
+      }
+      if (watercolorPoolingTimerRef.current !== null) {
+        window.clearTimeout(watercolorPoolingTimerRef.current);
+      }
+      if (watercolorGrainTimerRef.current !== null) {
+        window.clearTimeout(watercolorGrainTimerRef.current);
       }
     };
   }, []);
@@ -739,6 +796,102 @@ export default function TerrainSection({
     [onSetField, unit],
   );
 
+  const flushWatercolorBleed = useCallback(() => {
+    if (watercolorBleedTimerRef.current !== null) {
+      window.clearTimeout(watercolorBleedTimerRef.current);
+      watercolorBleedTimerRef.current = null;
+    }
+    if (pendingWatercolorBleedRef.current !== null) {
+      const nextVal = pendingWatercolorBleedRef.current;
+      pendingWatercolorBleedRef.current = null;
+      onSetField("watercolorEdgeBleed", nextVal);
+    }
+  }, [onSetField]);
+
+  const handleWatercolorBleedChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const nextVal = event.target.value;
+      setLocalWatercolorBleed(nextVal);
+      pendingWatercolorBleedRef.current = nextVal;
+      if (watercolorBleedTimerRef.current !== null) {
+        window.clearTimeout(watercolorBleedTimerRef.current);
+      }
+      watercolorBleedTimerRef.current = window.setTimeout(() => {
+        watercolorBleedTimerRef.current = null;
+        if (pendingWatercolorBleedRef.current !== null) {
+          const valToCommit = pendingWatercolorBleedRef.current;
+          pendingWatercolorBleedRef.current = null;
+          onSetField("watercolorEdgeBleed", valToCommit);
+        }
+      }, 120);
+    },
+    [onSetField],
+  );
+
+  const flushWatercolorPooling = useCallback(() => {
+    if (watercolorPoolingTimerRef.current !== null) {
+      window.clearTimeout(watercolorPoolingTimerRef.current);
+      watercolorPoolingTimerRef.current = null;
+    }
+    if (pendingWatercolorPoolingRef.current !== null) {
+      const nextVal = pendingWatercolorPoolingRef.current;
+      pendingWatercolorPoolingRef.current = null;
+      onSetField("watercolorPigmentPooling", nextVal);
+    }
+  }, [onSetField]);
+
+  const handleWatercolorPoolingChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const nextVal = event.target.value;
+      setLocalWatercolorPooling(nextVal);
+      pendingWatercolorPoolingRef.current = nextVal;
+      if (watercolorPoolingTimerRef.current !== null) {
+        window.clearTimeout(watercolorPoolingTimerRef.current);
+      }
+      watercolorPoolingTimerRef.current = window.setTimeout(() => {
+        watercolorPoolingTimerRef.current = null;
+        if (pendingWatercolorPoolingRef.current !== null) {
+          const valToCommit = pendingWatercolorPoolingRef.current;
+          pendingWatercolorPoolingRef.current = null;
+          onSetField("watercolorPigmentPooling", valToCommit);
+        }
+      }, 120);
+    },
+    [onSetField],
+  );
+
+  const flushWatercolorGrain = useCallback(() => {
+    if (watercolorGrainTimerRef.current !== null) {
+      window.clearTimeout(watercolorGrainTimerRef.current);
+      watercolorGrainTimerRef.current = null;
+    }
+    if (pendingWatercolorGrainRef.current !== null) {
+      const nextVal = pendingWatercolorGrainRef.current;
+      pendingWatercolorGrainRef.current = null;
+      onSetField("watercolorPaperGrain", nextVal);
+    }
+  }, [onSetField]);
+
+  const handleWatercolorGrainChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const nextVal = event.target.value;
+      setLocalWatercolorGrain(nextVal);
+      pendingWatercolorGrainRef.current = nextVal;
+      if (watercolorGrainTimerRef.current !== null) {
+        window.clearTimeout(watercolorGrainTimerRef.current);
+      }
+      watercolorGrainTimerRef.current = window.setTimeout(() => {
+        watercolorGrainTimerRef.current = null;
+        if (pendingWatercolorGrainRef.current !== null) {
+          const valToCommit = pendingWatercolorGrainRef.current;
+          pendingWatercolorGrainRef.current = null;
+          onSetField("watercolorPaperGrain", valToCommit);
+        }
+      }, 120);
+    },
+    [onSetField],
+  );
+
   const safeTerrainExaggeration = normalizeTerrainExaggeration(
     localTerrainExaggeration,
   );
@@ -900,24 +1053,449 @@ export default function TerrainSection({
     </label>
   );
 
-  return (
-    <div className="terrain-layers-group">
-      <h3 className="map-details-subtitle">Terrain</h3>
+  const activeTerrainStyle = inferTerrainStyleFromFlags({
+    terrainStyle: form.terrainStyle,
+    includeSatelliteLand: form.includeSatelliteLand,
+    includePapercut: form.includePapercut,
+    includePapercutBathy: form.includePapercutBathy,
+    includeWatercolor: form.includeWatercolor,
+    includeWatercolorBathy: form.includeWatercolorBathy,
+  });
+
+  const safeWatercolorBrush = normalizeWatercolorBrushStyle(
+    form.watercolorBrushStyle,
+  );
+  const activeWatercolorBrushOption =
+    WATERCOLOR_BRUSH_STYLE_OPTIONS.find(
+      (opt) => opt.value === safeWatercolorBrush,
+    ) ?? WATERCOLOR_BRUSH_STYLE_OPTIONS[1]!;
+  const safeWatercolorBleed = normalizeWatercolorEdgeBleed(
+    localWatercolorBleed,
+  );
+  const safeWatercolorPooling = normalizeWatercolorPigmentPooling(
+    localWatercolorPooling,
+  );
+  const safeWatercolorGrain = normalizeWatercolorPaperGrain(
+    localWatercolorGrain,
+  );
+
+  const renderLandElevationPaletteControls = (mode: "papercut" | "watercolor") => (
+    <>
+      <label className="terrain-select-field">
+        <span>Color palette</span>
+        <select
+          className="terrain-select"
+          name="papercutPalette"
+          value={form.papercutPalette}
+          onChange={onChange}
+        >
+          {PAPERCUT_PALETTE_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <div
+        className="papercut-ramp-preview"
+        aria-label={
+          mode === "watercolor"
+            ? "Watercolor elevation palette preview"
+            : "Papercut elevation palette preview"
+        }
+      >
+        {activePapercutRamp.map((hex, index) => (
+          <span
+            key={`${hex}-${index}`}
+            className="papercut-ramp-step"
+            style={{ backgroundColor: hex }}
+          />
+        ))}
+      </div>
+
+      {form.papercutPalette === "custom" ? (
+        <div className="terrain-color-grid">
+          <div className="terrain-color-control">
+            <span className="terrain-color-label">Low elevation</span>
+            <div className="terrain-color-input-row">
+              <label
+                className="terrain-color-swatch-wrap"
+                title="Pick low elevation color"
+              >
+                <input
+                  type="color"
+                  name="papercutLowColor"
+                  value={activePapercutLowColor}
+                  onChange={onChange}
+                />
+                <span
+                  className="terrain-color-swatch"
+                  style={{ backgroundColor: activePapercutLowColor }}
+                  aria-hidden="true"
+                />
+                <span className="terrain-color-code">
+                  {hasCustomPapercutLow
+                    ? activePapercutLowColor.toUpperCase()
+                    : "Auto"}
+                </span>
+              </label>
+              <button
+                type="button"
+                className={`terrain-color-eyedropper-btn${activeSourceId === "layers:papercutLowColor" ? " is-active" : ""}`}
+                onClick={() =>
+                  handleTerrainEyedropper("papercutLowColor", "Low elevation")
+                }
+                title="Pick low elevation color from map"
+                aria-label="Pick low elevation color from map"
+                aria-pressed={activeSourceId === "layers:papercutLowColor"}
+              >
+                <EyedropperIcon aria-hidden="true" />
+              </button>
+              {hasCustomPapercutLow ? (
+                <button
+                  type="button"
+                  className="terrain-color-reset-btn"
+                  onClick={() => onSetField("papercutLowColor", "")}
+                  title="Reset to theme color"
+                >
+                  Auto
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="terrain-color-control">
+            <span className="terrain-color-label">High elevation</span>
+            <div className="terrain-color-input-row">
+              <label
+                className="terrain-color-swatch-wrap"
+                title="Pick high elevation color"
+              >
+                <input
+                  type="color"
+                  name="papercutHighColor"
+                  value={activePapercutHighColor}
+                  onChange={onChange}
+                />
+                <span
+                  className="terrain-color-swatch"
+                  style={{ backgroundColor: activePapercutHighColor }}
+                  aria-hidden="true"
+                />
+                <span className="terrain-color-code">
+                  {hasCustomPapercutHigh
+                    ? activePapercutHighColor.toUpperCase()
+                    : "Auto"}
+                </span>
+              </label>
+              <button
+                type="button"
+                className={`terrain-color-eyedropper-btn${activeSourceId === "layers:papercutHighColor" ? " is-active" : ""}`}
+                onClick={() =>
+                  handleTerrainEyedropper("papercutHighColor", "High elevation")
+                }
+                title="Pick high elevation color from map"
+                aria-label="Pick high elevation color from map"
+                aria-pressed={activeSourceId === "layers:papercutHighColor"}
+              >
+                <EyedropperIcon aria-hidden="true" />
+              </button>
+              {hasCustomPapercutHigh ? (
+                <button
+                  type="button"
+                  className="terrain-color-reset-btn"
+                  onClick={() => onSetField("papercutHighColor", "")}
+                  title="Reset to theme color"
+                >
+                  Auto
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <label className="terrain-slider-field">
+        <span className="terrain-slider-header">
+          <span>{mode === "watercolor" ? "Wash bands" : "Elevation steps"}</span>
+          <span className="terrain-slider-value">{safePapercutSteps}</span>
+        </span>
+        <input
+          type="range"
+          name="papercutSteps"
+          min={String(MIN_PAPERCUT_STEPS)}
+          max={String(MAX_PAPERCUT_STEPS)}
+          step="1"
+          value={String(safePapercutSteps)}
+          onChange={handlePapercutStepsChange}
+          onPointerUp={flushPapercutSteps}
+          onKeyUp={flushPapercutSteps}
+          onBlur={flushPapercutSteps}
+        />
+      </label>
+
+      <label className="terrain-slider-field">
+        <span className="terrain-slider-header">
+          <span>Smoothing</span>
+          <span className="terrain-slider-value">
+            {safePapercutSmoothing}%
+          </span>
+        </span>
+        <input
+          type="range"
+          name="papercutSmoothing"
+          min="0"
+          max="100"
+          step="5"
+          value={String(safePapercutSmoothing)}
+          onChange={handlePapercutSmoothChange}
+          onPointerUp={flushPapercutSmooth}
+          onKeyUp={flushPapercutSmooth}
+          onBlur={flushPapercutSmooth}
+        />
+      </label>
+    </>
+  );
+
+  const renderBathyPaletteControls = (mode: "papercut" | "watercolor") => (
+    <>
+      <label className="terrain-select-field">
+        <span>Color palette</span>
+        <select
+          className="terrain-select"
+          name="papercutBathyPalette"
+          value={form.papercutBathyPalette}
+          onChange={onChange}
+        >
+          {PAPERCUT_BATHY_PALETTE_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <div
+        className="papercut-ramp-preview"
+        aria-label={
+          mode === "watercolor"
+            ? "Watercolor bathymetry palette preview"
+            : "Papercut bathymetry palette preview"
+        }
+      >
+        {activeBathyRamp.map((hex, index) => (
+          <span
+            key={`${hex}-${index}`}
+            className="papercut-ramp-step"
+            style={{ backgroundColor: hex }}
+          />
+        ))}
+      </div>
+
+      {form.papercutBathyPalette === "custom" ? (
+        <div className="terrain-color-grid">
+          <div className="terrain-color-control">
+            <span className="terrain-color-label">Shallow water</span>
+            <div className="terrain-color-input-row">
+              <label
+                className="terrain-color-swatch-wrap"
+                title="Pick shallow water color"
+              >
+                <input
+                  type="color"
+                  name="papercutBathyShallowColor"
+                  value={activeBathyShallowColor}
+                  onChange={onChange}
+                />
+                <span
+                  className="terrain-color-swatch"
+                  style={{ backgroundColor: activeBathyShallowColor }}
+                  aria-hidden="true"
+                />
+                <span className="terrain-color-code">
+                  {hasCustomBathyShallow
+                    ? activeBathyShallowColor.toUpperCase()
+                    : "Auto"}
+                </span>
+              </label>
+              <button
+                type="button"
+                className={`terrain-color-eyedropper-btn${activeSourceId === "layers:papercutBathyShallowColor" ? " is-active" : ""}`}
+                onClick={() =>
+                  handleTerrainEyedropper(
+                    "papercutBathyShallowColor",
+                    "Shallow water",
+                  )
+                }
+                title="Pick shallow water color from map"
+                aria-label="Pick shallow water color from map"
+                aria-pressed={
+                  activeSourceId === "layers:papercutBathyShallowColor"
+                }
+              >
+                <EyedropperIcon aria-hidden="true" />
+              </button>
+              {hasCustomBathyShallow ? (
+                <button
+                  type="button"
+                  className="terrain-color-reset-btn"
+                  onClick={() => onSetField("papercutBathyShallowColor", "")}
+                  title="Reset to theme water color"
+                >
+                  Auto
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="terrain-color-control">
+            <span className="terrain-color-label">Deep water</span>
+            <div className="terrain-color-input-row">
+              <label
+                className="terrain-color-swatch-wrap"
+                title="Pick deep water color"
+              >
+                <input
+                  type="color"
+                  name="papercutBathyDeepColor"
+                  value={activeBathyDeepColor}
+                  onChange={onChange}
+                />
+                <span
+                  className="terrain-color-swatch"
+                  style={{ backgroundColor: activeBathyDeepColor }}
+                  aria-hidden="true"
+                />
+                <span className="terrain-color-code">
+                  {hasCustomBathyDeep
+                    ? activeBathyDeepColor.toUpperCase()
+                    : "Auto"}
+                </span>
+              </label>
+              <button
+                type="button"
+                className={`terrain-color-eyedropper-btn${activeSourceId === "layers:papercutBathyDeepColor" ? " is-active" : ""}`}
+                onClick={() =>
+                  handleTerrainEyedropper(
+                    "papercutBathyDeepColor",
+                    "Deep water",
+                  )
+                }
+                title="Pick deep water color from map"
+                aria-label="Pick deep water color from map"
+                aria-pressed={activeSourceId === "layers:papercutBathyDeepColor"}
+              >
+                <EyedropperIcon aria-hidden="true" />
+              </button>
+              {hasCustomBathyDeep ? (
+                <button
+                  type="button"
+                  className="terrain-color-reset-btn"
+                  onClick={() => onSetField("papercutBathyDeepColor", "")}
+                  title="Reset to theme water color"
+                >
+                  Auto
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <label className="toggle-field">
-        <span>Satellite land coloring</span>
+        <span>Auto-fit to view</span>
         <span className="theme-switch">
           <input
             type="checkbox"
-            name="includeSatelliteLand"
-            checked={Boolean(form.includeSatelliteLand)}
+            name="papercutBathyAutoFit"
+            checked={Boolean(form.papercutBathyAutoFit)}
             onChange={onChange}
           />
           <span className="theme-switch-track" aria-hidden="true" />
         </span>
       </label>
 
-      {form.includeSatelliteLand ? (
+      <label className="terrain-slider-field">
+        <span className="terrain-slider-header">
+          <span>Minimum depth</span>
+          <span className="terrain-slider-value">{formattedBathyMinDepth}</span>
+        </span>
+        <input
+          type="range"
+          name="papercutBathyMinDepth"
+          min="0"
+          max={String(bathyMinDepthSliderMax)}
+          step="1"
+          value={String(bathyMinDepthSliderValue)}
+          onChange={handleBathyMinDepthChange}
+          onPointerUp={flushBathyMinDepth}
+          onKeyUp={flushBathyMinDepth}
+          onBlur={flushBathyMinDepth}
+        />
+      </label>
+
+      <label className="terrain-slider-field">
+        <span className="terrain-slider-header">
+          <span>{mode === "watercolor" ? "Depth bands" : "Depth steps"}</span>
+          <span className="terrain-slider-value">{safeBathySteps}</span>
+        </span>
+        <input
+          type="range"
+          name="papercutBathySteps"
+          min={String(MIN_PAPERCUT_STEPS)}
+          max={String(MAX_PAPERCUT_STEPS)}
+          step="1"
+          value={String(safeBathySteps)}
+          onChange={handleBathyStepsChange}
+          onPointerUp={flushBathySteps}
+          onKeyUp={flushBathySteps}
+          onBlur={flushBathySteps}
+        />
+      </label>
+
+      <label className="terrain-slider-field">
+        <span className="terrain-slider-header">
+          <span>Smoothing</span>
+          <span className="terrain-slider-value">{safeBathySmooth}%</span>
+        </span>
+        <input
+          type="range"
+          name="papercutBathySmoothing"
+          min="0"
+          max="100"
+          step="5"
+          value={String(safeBathySmooth)}
+          onChange={handleBathySmoothChange}
+          onPointerUp={flushBathySmooth}
+          onKeyUp={flushBathySmooth}
+          onBlur={flushBathySmooth}
+        />
+      </label>
+    </>
+  );
+
+  return (
+    <div className="terrain-layers-group">
+      <h3 className="map-details-subtitle">Terrain</h3>
+
+      <label className="terrain-select-field terrain-style-select-field">
+        <span>Terrain style</span>
+        <select
+          className="terrain-select"
+          name="terrainStyle"
+          value={activeTerrainStyle}
+          onChange={onChange}
+        >
+          {TERRAIN_STYLE_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {activeTerrainStyle === "satellite" ? (
         <div className="terrain-controls-card">
           <label className="terrain-select-field">
             <span>Imagery source</span>
@@ -1053,516 +1631,266 @@ export default function TerrainSection({
         </div>
       ) : null}
 
-      <label className="toggle-field">
-        <span>Papercut elevation (land)</span>
-        <span className="theme-switch">
-          <input
-            type="checkbox"
-            name="includePapercut"
-            checked={Boolean(form.includePapercut)}
-            onChange={onChange}
-          />
-          <span className="theme-switch-track" aria-hidden="true" />
-        </span>
-      </label>
-
-      {form.includePapercut ? (
-        <div className="terrain-controls-card">
-          <label className="terrain-select-field">
-            <span>Color palette</span>
-            <select
-              className="terrain-select"
-              name="papercutPalette"
-              value={form.papercutPalette}
-              onChange={onChange}
-            >
-              {PAPERCUT_PALETTE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div
-            className="papercut-ramp-preview"
-            aria-label="Papercut elevation palette preview"
-          >
-            {activePapercutRamp.map((hex, index) => (
-              <span
-                key={`${hex}-${index}`}
-                className="papercut-ramp-step"
-                style={{ backgroundColor: hex }}
-              />
-            ))}
-          </div>
-
-          {form.papercutPalette === "custom" ? (
-            <div className="terrain-color-grid">
-              <div className="terrain-color-control">
-                <span className="terrain-color-label">Low elevation</span>
-                <div className="terrain-color-input-row">
-                  <label
-                    className="terrain-color-swatch-wrap"
-                    title="Pick low elevation paper color"
-                  >
-                    <input
-                      type="color"
-                      name="papercutLowColor"
-                      value={activePapercutLowColor}
-                      onChange={onChange}
-                    />
-                    <span
-                      className="terrain-color-swatch"
-                      style={{ backgroundColor: activePapercutLowColor }}
-                      aria-hidden="true"
-                    />
-                    <span className="terrain-color-code">
-                      {hasCustomPapercutLow
-                        ? activePapercutLowColor.toUpperCase()
-                        : "Auto"}
-                    </span>
-                  </label>
-                  <button
-                    type="button"
-                    className={`terrain-color-eyedropper-btn${activeSourceId === "layers:papercutLowColor" ? " is-active" : ""}`}
-                    onClick={() =>
-                      handleTerrainEyedropper(
-                        "papercutLowColor",
-                        "Low elevation",
-                      )
-                    }
-                    title="Pick low elevation color from map"
-                    aria-label="Pick low elevation color from map"
-                    aria-pressed={
-                      activeSourceId === "layers:papercutLowColor"
-                    }
-                  >
-                    <EyedropperIcon aria-hidden="true" />
-                  </button>
-                  {hasCustomPapercutLow ? (
-                    <button
-                      type="button"
-                      className="terrain-color-reset-btn"
-                      onClick={() => onSetField("papercutLowColor", "")}
-                      title="Reset to theme color"
-                    >
-                      Auto
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="terrain-color-control">
-                <span className="terrain-color-label">High elevation</span>
-                <div className="terrain-color-input-row">
-                  <label
-                    className="terrain-color-swatch-wrap"
-                    title="Pick high elevation paper color"
-                  >
-                    <input
-                      type="color"
-                      name="papercutHighColor"
-                      value={activePapercutHighColor}
-                      onChange={onChange}
-                    />
-                    <span
-                      className="terrain-color-swatch"
-                      style={{ backgroundColor: activePapercutHighColor }}
-                      aria-hidden="true"
-                    />
-                    <span className="terrain-color-code">
-                      {hasCustomPapercutHigh
-                        ? activePapercutHighColor.toUpperCase()
-                        : "Auto"}
-                    </span>
-                  </label>
-                  <button
-                    type="button"
-                    className={`terrain-color-eyedropper-btn${activeSourceId === "layers:papercutHighColor" ? " is-active" : ""}`}
-                    onClick={() =>
-                      handleTerrainEyedropper(
-                        "papercutHighColor",
-                        "High elevation",
-                      )
-                    }
-                    title="Pick high elevation color from map"
-                    aria-label="Pick high elevation color from map"
-                    aria-pressed={
-                      activeSourceId === "layers:papercutHighColor"
-                    }
-                  >
-                    <EyedropperIcon aria-hidden="true" />
-                  </button>
-                  {hasCustomPapercutHigh ? (
-                    <button
-                      type="button"
-                      className="terrain-color-reset-btn"
-                      onClick={() => onSetField("papercutHighColor", "")}
-                      title="Reset to theme color"
-                    >
-                      Auto
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-          ) : null}
-
-          <label className="terrain-slider-field">
-            <span className="terrain-slider-header">
-              <span>Elevation steps</span>
-              <span className="terrain-slider-value">
-                {safePapercutSteps}
-              </span>
-            </span>
-            <input
-              type="range"
-              name="papercutSteps"
-              min={String(MIN_PAPERCUT_STEPS)}
-              max={String(MAX_PAPERCUT_STEPS)}
-              step="1"
-              value={String(safePapercutSteps)}
-              onChange={handlePapercutStepsChange}
-              onPointerUp={flushPapercutSteps}
-              onKeyUp={flushPapercutSteps}
-              onBlur={flushPapercutSteps}
-            />
-          </label>
-
-          <label className="terrain-slider-field">
-            <span className="terrain-slider-header">
-              <span>Smoothing</span>
-              <span className="terrain-slider-value">
-                {safePapercutSmoothing}%
-              </span>
-            </span>
-            <input
-              type="range"
-              name="papercutSmoothing"
-              min="0"
-              max="100"
-              step="5"
-              value={String(safePapercutSmoothing)}
-              onChange={handlePapercutSmoothChange}
-              onPointerUp={flushPapercutSmooth}
-              onKeyUp={flushPapercutSmooth}
-              onBlur={flushPapercutSmooth}
-            />
-          </label>
-
-          <label className="terrain-slider-field">
-            <span className="terrain-slider-header">
-              <span>Shadow depth</span>
-              <span className="terrain-slider-value">
-                {safePapercutShadow}%
-              </span>
-            </span>
-            <input
-              type="range"
-              name="papercutShadowDepth"
-              min="0"
-              max="100"
-              step="5"
-              value={String(safePapercutShadow)}
-              onChange={handlePapercutShadowChange}
-              onPointerUp={flushPapercutShadow}
-              onKeyUp={flushPapercutShadow}
-              onBlur={flushPapercutShadow}
-            />
-          </label>
-
-          <label className="terrain-slider-field">
-            <span className="terrain-slider-header">
-              <span>Paper grain</span>
-              <span className="terrain-slider-value">
-                {safePapercutGrain}%
-              </span>
-            </span>
-            <input
-              type="range"
-              name="papercutPaperGrain"
-              min="0"
-              max="100"
-              step="5"
-              value={String(safePapercutGrain)}
-              onChange={handlePapercutGrainChange}
-              onPointerUp={flushPapercutGrain}
-              onKeyUp={flushPapercutGrain}
-              onBlur={flushPapercutGrain}
-            />
-          </label>
-        </div>
-      ) : null}
-
-      <label className="toggle-field">
-        <span>Papercut bathymetry (water)</span>
-        <span className="theme-switch">
-          <input
-            type="checkbox"
-            name="includePapercutBathy"
-            checked={Boolean(form.includePapercutBathy)}
-            onChange={onChange}
-          />
-          <span className="theme-switch-track" aria-hidden="true" />
-        </span>
-      </label>
-
-      {form.includePapercutBathy ? (
-        <div className="terrain-controls-card">
-          <label className="terrain-select-field">
-            <span>Color palette</span>
-            <select
-              className="terrain-select"
-              name="papercutBathyPalette"
-              value={form.papercutBathyPalette}
-              onChange={onChange}
-            >
-              {PAPERCUT_BATHY_PALETTE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div
-            className="papercut-ramp-preview"
-            aria-label="Papercut bathymetry palette preview"
-          >
-            {activeBathyRamp.map((hex, index) => (
-              <span
-                key={`${hex}-${index}`}
-                className="papercut-ramp-step"
-                style={{ backgroundColor: hex }}
-              />
-            ))}
-          </div>
-
-          {form.papercutBathyPalette === "custom" ? (
-            <div className="terrain-color-grid">
-              <div className="terrain-color-control">
-                <span className="terrain-color-label">Shallow water</span>
-                <div className="terrain-color-input-row">
-                  <label
-                    className="terrain-color-swatch-wrap"
-                    title="Pick shallow water paper color"
-                  >
-                    <input
-                      type="color"
-                      name="papercutBathyShallowColor"
-                      value={activeBathyShallowColor}
-                      onChange={onChange}
-                    />
-                    <span
-                      className="terrain-color-swatch"
-                      style={{ backgroundColor: activeBathyShallowColor }}
-                      aria-hidden="true"
-                    />
-                    <span className="terrain-color-code">
-                      {hasCustomBathyShallow
-                        ? activeBathyShallowColor.toUpperCase()
-                        : "Auto"}
-                    </span>
-                  </label>
-                  <button
-                    type="button"
-                    className={`terrain-color-eyedropper-btn${activeSourceId === "layers:papercutBathyShallowColor" ? " is-active" : ""}`}
-                    onClick={() =>
-                      handleTerrainEyedropper(
-                        "papercutBathyShallowColor",
-                        "Shallow water",
-                      )
-                    }
-                    title="Pick shallow water color from map"
-                    aria-label="Pick shallow water color from map"
-                    aria-pressed={
-                      activeSourceId === "layers:papercutBathyShallowColor"
-                    }
-                  >
-                    <EyedropperIcon aria-hidden="true" />
-                  </button>
-                  {hasCustomBathyShallow ? (
-                    <button
-                      type="button"
-                      className="terrain-color-reset-btn"
-                      onClick={() =>
-                        onSetField("papercutBathyShallowColor", "")
-                      }
-                      title="Reset to theme water color"
-                    >
-                      Auto
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="terrain-color-control">
-                <span className="terrain-color-label">Deep water</span>
-                <div className="terrain-color-input-row">
-                  <label
-                    className="terrain-color-swatch-wrap"
-                    title="Pick deep water paper color"
-                  >
-                    <input
-                      type="color"
-                      name="papercutBathyDeepColor"
-                      value={activeBathyDeepColor}
-                      onChange={onChange}
-                    />
-                    <span
-                      className="terrain-color-swatch"
-                      style={{ backgroundColor: activeBathyDeepColor }}
-                      aria-hidden="true"
-                    />
-                    <span className="terrain-color-code">
-                      {hasCustomBathyDeep
-                        ? activeBathyDeepColor.toUpperCase()
-                        : "Auto"}
-                    </span>
-                  </label>
-                  <button
-                    type="button"
-                    className={`terrain-color-eyedropper-btn${activeSourceId === "layers:papercutBathyDeepColor" ? " is-active" : ""}`}
-                    onClick={() =>
-                      handleTerrainEyedropper(
-                        "papercutBathyDeepColor",
-                        "Deep water",
-                      )
-                    }
-                    title="Pick deep water color from map"
-                    aria-label="Pick deep water color from map"
-                    aria-pressed={
-                      activeSourceId === "layers:papercutBathyDeepColor"
-                    }
-                  >
-                    <EyedropperIcon aria-hidden="true" />
-                  </button>
-                  {hasCustomBathyDeep ? (
-                    <button
-                      type="button"
-                      className="terrain-color-reset-btn"
-                      onClick={() => onSetField("papercutBathyDeepColor", "")}
-                      title="Reset to theme water color"
-                    >
-                      Auto
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-          ) : null}
-
+      {activeTerrainStyle === "papercut" ? (
+        <>
           <label className="toggle-field">
-            <span>Auto-fit to view</span>
+            <span>Papercut elevation (land)</span>
             <span className="theme-switch">
               <input
                 type="checkbox"
-                name="papercutBathyAutoFit"
-                checked={Boolean(form.papercutBathyAutoFit)}
+                name="includePapercut"
+                checked={Boolean(form.includePapercut)}
                 onChange={onChange}
               />
               <span className="theme-switch-track" aria-hidden="true" />
             </span>
           </label>
 
-          <label className="terrain-slider-field">
-            <span className="terrain-slider-header">
-              <span>Minimum depth</span>
-              <span className="terrain-slider-value">
-                {formattedBathyMinDepth}
+          {form.includePapercut ? (
+            <div className="terrain-controls-card">
+              {renderLandElevationPaletteControls("papercut")}
+
+              <label className="terrain-slider-field">
+                <span className="terrain-slider-header">
+                  <span>Shadow depth</span>
+                  <span className="terrain-slider-value">
+                    {safePapercutShadow}%
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  name="papercutShadowDepth"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value={String(safePapercutShadow)}
+                  onChange={handlePapercutShadowChange}
+                  onPointerUp={flushPapercutShadow}
+                  onKeyUp={flushPapercutShadow}
+                  onBlur={flushPapercutShadow}
+                />
+              </label>
+
+              <label className="terrain-slider-field">
+                <span className="terrain-slider-header">
+                  <span>Paper grain</span>
+                  <span className="terrain-slider-value">
+                    {safePapercutGrain}%
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  name="papercutPaperGrain"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value={String(safePapercutGrain)}
+                  onChange={handlePapercutGrainChange}
+                  onPointerUp={flushPapercutGrain}
+                  onKeyUp={flushPapercutGrain}
+                  onBlur={flushPapercutGrain}
+                />
+              </label>
+            </div>
+          ) : null}
+
+          <label className="toggle-field">
+            <span>Papercut bathymetry (water)</span>
+            <span className="theme-switch">
+              <input
+                type="checkbox"
+                name="includePapercutBathy"
+                checked={Boolean(form.includePapercutBathy)}
+                onChange={onChange}
+              />
+              <span className="theme-switch-track" aria-hidden="true" />
+            </span>
+          </label>
+
+          {form.includePapercutBathy ? (
+            <div className="terrain-controls-card">
+              {renderBathyPaletteControls("papercut")}
+
+              <label className="terrain-slider-field">
+                <span className="terrain-slider-header">
+                  <span>Shadow depth</span>
+                  <span className="terrain-slider-value">
+                    {safeBathyShadow}%
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  name="papercutBathyShadowDepth"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value={String(safeBathyShadow)}
+                  onChange={handleBathyShadowChange}
+                  onPointerUp={flushBathyShadow}
+                  onKeyUp={flushBathyShadow}
+                  onBlur={flushBathyShadow}
+                />
+              </label>
+
+              <label className="terrain-slider-field">
+                <span className="terrain-slider-header">
+                  <span>Paper grain</span>
+                  <span className="terrain-slider-value">
+                    {safeBathyGrain}%
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  name="papercutBathyPaperGrain"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value={String(safeBathyGrain)}
+                  onChange={handleBathyGrainChange}
+                  onPointerUp={flushBathyGrain}
+                  onKeyUp={flushBathyGrain}
+                  onBlur={flushBathyGrain}
+                />
+              </label>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {activeTerrainStyle === "watercolor" ? (
+        <>
+          <div className="terrain-controls-card watercolor-style-card">
+            <label className="terrain-select-field">
+              <span>Brush style</span>
+              <select
+                className="terrain-select"
+                name="watercolorBrushStyle"
+                value={safeWatercolorBrush}
+                onChange={onChange}
+              >
+                {WATERCOLOR_BRUSH_STYLE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <p className="watercolor-brush-description">
+              {activeWatercolorBrushOption.description}
+            </p>
+
+            <label
+              className="terrain-slider-field"
+              title="Controls how organically watercolor washes bloom and soften across elevation transitions"
+            >
+              <span className="terrain-slider-header">
+                <span>Edge bleed</span>
+                <span className="terrain-slider-value">
+                  {safeWatercolorBleed}%
+                </span>
               </span>
+              <input
+                type="range"
+                name="watercolorEdgeBleed"
+                min="0"
+                max="100"
+                step="5"
+                value={String(safeWatercolorBleed)}
+                onChange={handleWatercolorBleedChange}
+                onPointerUp={flushWatercolorBleed}
+                onKeyUp={flushWatercolorBleed}
+                onBlur={flushWatercolorBleed}
+              />
+            </label>
+
+            <label
+              className="terrain-slider-field"
+              title="Darkens capillary pigment margins where drying watercolor washes meet"
+            >
+              <span className="terrain-slider-header">
+                <span>Pigment pooling</span>
+                <span className="terrain-slider-value">
+                  {safeWatercolorPooling}%
+                </span>
+              </span>
+              <input
+                type="range"
+                name="watercolorPigmentPooling"
+                min="0"
+                max="100"
+                step="5"
+                value={String(safeWatercolorPooling)}
+                onChange={handleWatercolorPoolingChange}
+                onPointerUp={flushWatercolorPooling}
+                onKeyUp={flushWatercolorPooling}
+                onBlur={flushWatercolorPooling}
+              />
+            </label>
+
+            <label
+              className="terrain-slider-field"
+              title="Cold-press cotton paper tooth affecting dry-brush skips and pigment granulation"
+            >
+              <span className="terrain-slider-header">
+                <span>Paper grain</span>
+                <span className="terrain-slider-value">
+                  {safeWatercolorGrain}%
+                </span>
+              </span>
+              <input
+                type="range"
+                name="watercolorPaperGrain"
+                min="0"
+                max="100"
+                step="5"
+                value={String(safeWatercolorGrain)}
+                onChange={handleWatercolorGrainChange}
+                onPointerUp={flushWatercolorGrain}
+                onKeyUp={flushWatercolorGrain}
+                onBlur={flushWatercolorGrain}
+              />
+            </label>
+          </div>
+
+          <label className="toggle-field">
+            <span>Watercolor elevation (land)</span>
+            <span className="theme-switch">
+              <input
+                type="checkbox"
+                name="includeWatercolor"
+                checked={Boolean(form.includeWatercolor)}
+                onChange={onChange}
+              />
+              <span className="theme-switch-track" aria-hidden="true" />
             </span>
-            <input
-              type="range"
-              name="papercutBathyMinDepth"
-              min="0"
-              max={String(bathyMinDepthSliderMax)}
-              step="1"
-              value={String(bathyMinDepthSliderValue)}
-              onChange={handleBathyMinDepthChange}
-              onPointerUp={flushBathyMinDepth}
-              onKeyUp={flushBathyMinDepth}
-              onBlur={flushBathyMinDepth}
-            />
           </label>
 
-          <label className="terrain-slider-field">
-            <span className="terrain-slider-header">
-              <span>Depth steps</span>
-              <span className="terrain-slider-value">{safeBathySteps}</span>
+          {form.includeWatercolor ? (
+            <div className="terrain-controls-card">
+              {renderLandElevationPaletteControls("watercolor")}
+            </div>
+          ) : null}
+
+          <label className="toggle-field">
+            <span>Watercolor bathymetry (water)</span>
+            <span className="theme-switch">
+              <input
+                type="checkbox"
+                name="includeWatercolorBathy"
+                checked={Boolean(form.includeWatercolorBathy)}
+                onChange={onChange}
+              />
+              <span className="theme-switch-track" aria-hidden="true" />
             </span>
-            <input
-              type="range"
-              name="papercutBathySteps"
-              min={String(MIN_PAPERCUT_STEPS)}
-              max={String(MAX_PAPERCUT_STEPS)}
-              step="1"
-              value={String(safeBathySteps)}
-              onChange={handleBathyStepsChange}
-              onPointerUp={flushBathySteps}
-              onKeyUp={flushBathySteps}
-              onBlur={flushBathySteps}
-            />
           </label>
 
-          <label className="terrain-slider-field">
-            <span className="terrain-slider-header">
-              <span>Smoothing</span>
-              <span className="terrain-slider-value">{safeBathySmooth}%</span>
-            </span>
-            <input
-              type="range"
-              name="papercutBathySmoothing"
-              min="0"
-              max="100"
-              step="5"
-              value={String(safeBathySmooth)}
-              onChange={handleBathySmoothChange}
-              onPointerUp={flushBathySmooth}
-              onKeyUp={flushBathySmooth}
-              onBlur={flushBathySmooth}
-            />
-          </label>
-
-          <label className="terrain-slider-field">
-            <span className="terrain-slider-header">
-              <span>Shadow depth</span>
-              <span className="terrain-slider-value">{safeBathyShadow}%</span>
-            </span>
-            <input
-              type="range"
-              name="papercutBathyShadowDepth"
-              min="0"
-              max="100"
-              step="5"
-              value={String(safeBathyShadow)}
-              onChange={handleBathyShadowChange}
-              onPointerUp={flushBathyShadow}
-              onKeyUp={flushBathyShadow}
-              onBlur={flushBathyShadow}
-            />
-          </label>
-
-          <label className="terrain-slider-field">
-            <span className="terrain-slider-header">
-              <span>Paper grain</span>
-              <span className="terrain-slider-value">{safeBathyGrain}%</span>
-            </span>
-            <input
-              type="range"
-              name="papercutBathyPaperGrain"
-              min="0"
-              max="100"
-              step="5"
-              value={String(safeBathyGrain)}
-              onChange={handleBathyGrainChange}
-              onPointerUp={flushBathyGrain}
-              onKeyUp={flushBathyGrain}
-              onBlur={flushBathyGrain}
-            />
-          </label>
-        </div>
+          {form.includeWatercolorBathy ? (
+            <div className="terrain-controls-card">
+              {renderBathyPaletteControls("watercolor")}
+            </div>
+          ) : null}
+        </>
       ) : null}
 
       <label className="toggle-field">

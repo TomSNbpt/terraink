@@ -56,11 +56,19 @@ import {
   normalizePapercutSteps,
 } from "@/features/map/infrastructure/papercutTerrain";
 import {
+  inferTerrainStyleFromFlags,
+  normalizeWatercolorBrushStyle,
+  normalizeWatercolorEdgeBleed,
+  normalizeWatercolorPaperGrain,
+  normalizeWatercolorPigmentPooling,
+} from "@/features/map/infrastructure/watercolorTerrain";
+import {
   normalizePlaceNameDetail,
   normalizePoliticalBoundaryDetail,
   normalizeRoadPathStyle,
   normalizeRoadPathThickness,
 } from "@/features/map/infrastructure/maplibreStyle";
+import { normalizeArtisticRenderingConfig } from "@/features/map/domain/artisticRendering";
 import { MAP_MAX_PITCH } from "@/features/map/infrastructure/constants";
 
 const STORAGE_KEY = "tommap:presets";
@@ -280,6 +288,13 @@ function normalizeSnapshot(
     ...(typeof rawForm.includeRoadOutline === "boolean"
       ? { includeRoadOutline: rawForm.includeRoadOutline }
       : {}),
+    ...(rawForm.artisticRendering && typeof rawForm.artisticRendering === "object"
+      ? {
+          artisticRendering: normalizeArtisticRenderingConfig(
+            rawForm.artisticRendering,
+          ),
+        }
+      : {}),
     ...(typeof rawForm.includeTerrain3d === "boolean"
       ? { includeTerrain3d: rawForm.includeTerrain3d }
       : {}),
@@ -486,6 +501,66 @@ function normalizeSnapshot(
     ...(typeof rawForm.papercutBathyDeepColor === "string"
       ? { papercutBathyDeepColor: rawForm.papercutBathyDeepColor }
       : {}),
+    ...(typeof rawForm.includeWatercolor === "boolean"
+      ? { includeWatercolor: rawForm.includeWatercolor }
+      : {}),
+    ...(typeof rawForm.includeWatercolorBathy === "boolean"
+      ? { includeWatercolorBathy: rawForm.includeWatercolorBathy }
+      : {}),
+    ...(typeof rawForm.watercolorBrushStyle === "string"
+      ? {
+          watercolorBrushStyle: normalizeWatercolorBrushStyle(
+            rawForm.watercolorBrushStyle,
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.watercolorEdgeBleed === "string" ||
+    typeof rawForm.watercolorEdgeBleed === "number"
+      ? {
+          watercolorEdgeBleed: String(
+            normalizeWatercolorEdgeBleed(rawForm.watercolorEdgeBleed),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.watercolorPigmentPooling === "string" ||
+    typeof rawForm.watercolorPigmentPooling === "number"
+      ? {
+          watercolorPigmentPooling: String(
+            normalizeWatercolorPigmentPooling(rawForm.watercolorPigmentPooling),
+          ),
+        }
+      : {}),
+    ...(typeof rawForm.watercolorPaperGrain === "string" ||
+    typeof rawForm.watercolorPaperGrain === "number"
+      ? {
+          watercolorPaperGrain: String(
+            normalizeWatercolorPaperGrain(rawForm.watercolorPaperGrain),
+          ),
+        }
+      : {}),
+    terrainStyle: inferTerrainStyleFromFlags({
+      terrainStyle: rawForm.terrainStyle,
+      includeSatelliteLand:
+        typeof rawForm.includeSatelliteLand === "boolean"
+          ? rawForm.includeSatelliteLand
+          : undefined,
+      includePapercut:
+        typeof rawForm.includePapercut === "boolean"
+          ? rawForm.includePapercut
+          : undefined,
+      includePapercutBathy:
+        typeof rawForm.includePapercutBathy === "boolean"
+          ? rawForm.includePapercutBathy
+          : undefined,
+      includeWatercolor:
+        typeof rawForm.includeWatercolor === "boolean"
+          ? rawForm.includeWatercolor
+          : undefined,
+      includeWatercolorBathy:
+        typeof rawForm.includeWatercolorBathy === "boolean"
+          ? rawForm.includeWatercolorBathy
+          : undefined,
+    }),
     ...(typeof rawForm.showMarkers === "boolean"
       ? { showMarkers: rawForm.showMarkers }
       : {}),

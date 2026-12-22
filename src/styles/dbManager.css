@@ -871,6 +871,179 @@
   border-color: rgba(106, 186, 224, 0.65);
 }
 
+.db-prompt-textarea {
+  min-height: 64px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(146, 176, 200, 0.24);
+  background: #0a1521;
+  color: #eff8ff;
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 0.84rem;
+  resize: vertical;
+  line-height: 1.4;
+}
+
+.db-prompt-textarea:focus {
+  outline: none;
+  border-color: rgba(106, 186, 224, 0.65);
+}
+
+/* ── Data Sources Cards & Modal ── */
+
+.db-grid--sources {
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+}
+
+.db-card--source.is-disabled {
+  opacity: 0.72;
+}
+
+.db-source-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.db-source-status-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(146, 176, 200, 0.22);
+  background: rgba(14, 26, 40, 0.85);
+  color: rgba(182, 206, 224, 0.74);
+  font-family: "Spline Sans Mono", monospace;
+  font-size: 0.7rem;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.db-source-status-btn.is-enabled {
+  border-color: rgba(94, 204, 152, 0.45);
+  background: rgba(54, 162, 114, 0.18);
+  color: #a8f0cd;
+}
+
+.db-source-status-btn:hover:not(:disabled) {
+  border-color: rgba(106, 186, 224, 0.55);
+}
+
+.db-source-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(164, 190, 210, 0.45);
+}
+
+.db-source-status-btn.is-enabled .db-source-status-dot {
+  background: #5ee3a6;
+}
+
+.db-source-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.db-source-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(146, 176, 200, 0.18);
+  background: rgba(13, 25, 38, 0.9);
+  color: rgba(196, 220, 238, 0.82);
+  font-family: "Spline Sans Mono", monospace;
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.db-source-badge--bathymetry {
+  border-color: rgba(88, 176, 222, 0.38);
+  background: rgba(42, 126, 172, 0.16);
+  color: #9ed9f7;
+}
+
+.db-source-badge--elevation {
+  border-color: rgba(194, 162, 108, 0.38);
+  background: rgba(154, 122, 68, 0.16);
+  color: #edd09a;
+}
+
+.db-source-url {
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: rgba(7, 16, 26, 0.72);
+  border: 1px solid rgba(146, 176, 200, 0.1);
+  font-family: "Spline Sans Mono", monospace;
+  font-size: 0.7rem;
+  color: rgba(162, 204, 232, 0.76);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.db-source-modal {
+  width: min(580px, calc(100vw - 28px));
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.db-prompt-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.db-prompt-row--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.db-prompt-hint {
+  margin: 0;
+  font-size: 0.72rem;
+  color: rgba(176, 206, 228, 0.64);
+  line-height: 1.35;
+}
+
+.db-prompt-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(226, 98, 104, 0.42);
+  background: rgba(176, 52, 60, 0.18);
+  color: #ffd3d6;
+  font-size: 0.78rem;
+}
+
+.db-prompt-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: #e4f2fc;
+  cursor: pointer;
+}
+
+.db-prompt-checkbox input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: #6abae0;
+  cursor: pointer;
+}
+
 /* ── Responsive Mobile Spacing ── */
 
 @media (max-width: 768px) {
@@ -896,7 +1069,13 @@
   .db-grid--products,
   .db-grid--themes,
   .db-grid--layouts,
-  .db-grid--markers {
+  .db-grid--markers,
+  .db-grid--sources {
+    grid-template-columns: 1fr;
+  }
+
+  .db-prompt-row,
+  .db-prompt-row--4 {
     grid-template-columns: 1fr;
   }
 }

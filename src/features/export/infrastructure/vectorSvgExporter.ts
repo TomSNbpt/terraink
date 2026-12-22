@@ -68,6 +68,15 @@ import {
   type PosterTextBox,
   type PosterTextMode,
 } from "@/features/poster/domain/textBoxes";
+import type { ArtisticRenderingConfig } from "@/features/map/domain/artisticRendering";
+import {
+  ARTISTIC_TARGET_LINE_LAYER_IDS,
+  ARTISTIC_TRANSPORT_LAYER_ID,
+  ARTISTIC_TRANSPORT_SOURCE_ID,
+  ARTISTIC_WATERWAYS_LAYER_ID,
+  ARTISTIC_WATERWAYS_SOURCE_ID,
+  buildArtisticSvgLayerGroup,
+} from "@/features/map/infrastructure/artisticLines";
 
 interface VectorSvgOptions {
   map: MaplibreMap;
@@ -99,6 +108,7 @@ interface VectorSvgOptions {
   markers: MarkerItem[];
   markerIcons: MarkerIconDefinition[];
   routes?: Route[];
+  artisticRendering?: ArtisticRenderingConfig;
   trimRect?: TrimRect;
   bleedOptions?: ExportBleedRenderOptions;
 }
@@ -503,13 +513,13 @@ function projectCoordPair(
   };
 }
 
-function extractLinePathsFromGeometry(
+function extractLinePolylinesFromGeometry(
   geometry: GeoJSON.Geometry | null | undefined,
   exportMap: MaplibreMap,
   scaleX: number,
   scaleY: number,
   clipRect: ClipRect,
-): string[] {
+): Point2D[][] {
   if (!geometry) return [];
 
   const lineStrings: number[][][] =
@@ -519,7 +529,7 @@ function extractLinePathsFromGeometry(
         ? geometry.coordinates
         : [];
 
-  const paths: string[] = [];
+  const polylines: Point2D[][] = [];
   for (const coords of lineStrings) {
     const projected: Point2D[] = [];
     for (const pair of coords) {
@@ -528,9 +538,32 @@ function extractLinePathsFromGeometry(
     }
     const clippedPolylines = clipPolylineToRect(projected, clipRect);
     for (const poly of clippedPolylines) {
-      const d = polylineToPathData(poly);
-      if (d) paths.push(d);
+      if (poly.length >= 2) {
+        polylines.push(poly);
+      }
     }
+  }
+  return polylines;
+}
+
+function extractLinePathsFromGeometry(
+  geometry: GeoJSON.Geometry | null | undefined,
+  exportMap: MaplibreMap,
+  scaleX: number,
+  scaleY: number,
+  clipRect: ClipRect,
+): string[] {
+  const polylines = extractLinePolylinesFromGeometry(
+    geometry,
+    exportMap,
+    scaleX,
+    scaleY,
+    clipRect,
+  );
+  const paths: string[] = [];
+  for (const poly of polylines) {
+    const d = polylineToPathData(poly);
+    if (d) paths.push(d);
   }
   return paths;
 }
@@ -826,6 +859,7 @@ export async function createVectorSvgBlobFromMap({
   markers,
   markerIcons,
   routes = [],
+  artisticRendering,
   trimRect,
   bleedOptions,
 }: VectorSvgOptions): Promise<Blob> {
@@ -846,12 +880,44 @@ export async function createVectorSvgBlobFromMap({
     markerSizeScale,
   } = resolveExportRenderParams(map, exportWidth, exportHeight, bleedOptions);
 
+  const isArtisticSvg = artisticRendering?.mode === "artistic";
+  let effectiveStyle = style;
+  if (isArtisticSvg) {
+    const clonedStyle = JSON.parse(JSON.stringify(style)) as typeof style;
+    if (clonedStyle.sources) {
+      delete clonedStyle.sources[ARTISTIC_WATERWAYS_SOURCE_ID];
+      delete clonedStyle.sources[ARTISTIC_TRANSPORT_SOURCE_ID];
+    }
+    if (Array.isArray(clonedStyle.layers)) {
+      clonedStyle.layers = clonedStyle.layers
+        .filter(
+          (l) =>
+            l.id !== ARTISTIC_WATERWAYS_LAYER_ID &&
+            l.id !== ARTISTIC_TRANSPORT_LAYER_ID,
+        )
+        .map((l) => {
+          const meta = (l as { metadata?: Record<string, unknown> }).metadata;
+          if (meta?.artisticOriginalVisible === true) {
+            return {
+              ...l,
+              layout: {
+                ...((l as { layout?: Record<string, unknown> }).layout ?? {}),
+                visibility: "visible" as const,
+              },
+            };
+          }
+          return l;
+        });
+    }
+    effectiveStyle = clonedStyle;
+  }
+
   const offscreenContainer = createOffscreenContainer(renderWidth, renderHeight);
   document.body.appendChild(offscreenContainer);
 
   const exportMap = new maplibregl.Map({
     container: offscreenContainer,
-    style,
+    style: effectiveStyle,
     center: [mapCenter.lng, mapCenter.lat],
     zoom,
     pitch,
@@ -1023,7 +1089,14 @@ export async function createVectorSvgBlobFromMap({
           }
         }
 
-        const pad = Math.ceil(lineWidth) + 2;
+        const useArtisticStrokes =
+          isArtisticSvg &&
+          Boolean(artisticRendering) &&
+          ARTISTIC_TARGET_LINE_LAYER_IDS.has(layer.id);
+
+        const pad = useArtisticStrokes
+          ? Math.ceil(lineWidth * 3 + 12 * strokeScale)
+          : Math.ceil(lineWidth) + 2;
         const lineClipRect: ClipRect = {
           minX: -pad,
           minY: -pad,
@@ -1035,6 +1108,56 @@ export async function createVectorSvgBlobFromMap({
           layers: [layer.id],
         });
         if (features.length === 0) continue;
+
+        if (useArtisticStrokes && artisticRendering) {
+          const polylines: Point2D[][] = [];
+          for (const feature of features) {
+            const extracted = extractLinePolylinesFromGeometry(
+              feature.geometry,
+              exportMap,
+              scaleX,
+              scaleY,
+              lineClipRect,
+            );
+            for (const poly of extracted) {
+              polylines.push(poly);
+            }
+          }
+          if (polylines.length === 0) continue;
+
+          const isRailLayer = layer.id === "rail";
+          let dashPx: number | undefined;
+          let gapPx: number | undefined;
+          if (
+            !isRailLayer &&
+            Array.isArray(rawDasharray) &&
+            rawDasharray.length >= 2
+          ) {
+            const d0 = Number(rawDasharray[0]) * lineWidth;
+            const d1 = Number(rawDasharray[1]) * lineWidth;
+            if (Number.isFinite(d0) && Number.isFinite(d1) && d1 > 0) {
+              dashPx = Math.max(1.2 * strokeScale, d0);
+              gapPx = Math.max(1.8 * strokeScale, d1);
+            }
+          }
+
+          const artisticGroup = buildArtisticSvgLayerGroup({
+            groupId: sanitizeLayerId(layer.id),
+            polylines,
+            baseWidthPx: lineWidth,
+            color: lineColor,
+            opacity: lineOpacity,
+            strokeScale,
+            config: artisticRendering,
+            dashPx,
+            gapPx,
+            isRail: isRailLayer,
+          });
+          if (artisticGroup) {
+            mapLayerGroups.push(artisticGroup);
+          }
+          continue;
+        }
 
         const subpaths: string[] = [];
         for (const feature of features) {

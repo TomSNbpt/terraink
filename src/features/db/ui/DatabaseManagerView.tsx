@@ -14,12 +14,14 @@ import { useFormHandlers } from "@/features/poster/application/useFormHandlers";
 import { useGpxUpload } from "@/features/routes/application/useGpxUpload";
 import ConfirmModal from "@/shared/ui/ConfirmModal";
 import {
+  AddIcon,
   CheckIcon,
   CloseIcon,
   CopyIcon,
   DatabaseIcon,
   DownloadIcon,
   EditIcon,
+  LayersIcon,
   LayoutIcon,
   LockIcon,
   MarkersIcon,
@@ -61,6 +63,10 @@ import {
 } from "@/features/routes/infrastructure/helpers";
 import { normalizeGpxFilename } from "@/features/routes/infrastructure/gpxLibrary";
 import type {
+  DbDataSourceCategory,
+  DbDataSourceDepthUnit,
+  DbDataSourceProviderType,
+  DbDataSourceRecord,
   DbEntityKind,
   DbGpxRouteRecord,
   DbLayoutRecord,
@@ -68,6 +74,7 @@ import type {
   DbThemeRecord,
   DbUploadedMarkerRecord,
 } from "../domain/types";
+import type { DbDataSourceInput } from "../infrastructure/dbClient";
 
 interface DatabaseManagerViewProps {
   onClose: () => void;
@@ -94,6 +101,11 @@ interface PendingConfirmState {
   onConfirm: () => Promise<void>;
 }
 
+interface DataSourceModalState {
+  mode: "create" | "edit";
+  source?: DbDataSourceRecord;
+}
+
 const TABS: {
   id: DbEntityKind;
   label: string;
@@ -104,7 +116,27 @@ const TABS: {
   { id: "layouts", label: "Layouts", Icon: LayoutIcon },
   { id: "gpxRoutes", label: "GPX Routes", Icon: RouteIcon },
   { id: "markers", label: "Uploaded Markers", Icon: MarkersIcon },
+  { id: "dataSources", label: "Data Sources", Icon: LayersIcon },
 ];
+
+const PROVIDER_TYPE_LABELS: Record<DbDataSourceProviderType, string> = {
+  arcgis_polygons: "ArcGIS Polygons",
+  arcgis_image: "ArcGIS Image",
+  xyz_terrarium: "XYZ Terrarium",
+  reference: "Reference Only",
+};
+
+function formatBboxSummary(src: DbDataSourceRecord): string {
+  if (
+    src.bboxWest !== null &&
+    src.bboxSouth !== null &&
+    src.bboxEast !== null &&
+    src.bboxNorth !== null
+  ) {
+    return `${src.bboxWest.toFixed(2)}, ${src.bboxSouth.toFixed(2)} → ${src.bboxEast.toFixed(2)}, ${src.bboxNorth.toFixed(2)}`;
+  }
+  return "Global coverage";
+}
 
 function formatDistance(meters: number): string {
   if (!Number.isFinite(meters) || meters <= 0) return "—";
@@ -268,6 +300,397 @@ function TextPromptModal({
   );
 }
 
+function DataSourceFormModal({
+  state,
+  onSubmit,
+  onCancel,
+}: {
+  state: DataSourceModalState;
+  onSubmit: (values: Omit<DbDataSourceInput, "id">) => void;
+  onCancel: () => void;
+}) {
+  const initial = state.source;
+  const [name, setName] = useState(initial?.name ?? "");
+  const [category, setCategory] = useState<DbDataSourceCategory>(
+    initial?.category ?? "bathymetry",
+  );
+  const [providerType, setProviderType] = useState<DbDataSourceProviderType>(
+    initial?.providerType ?? "arcgis_polygons",
+  );
+  const [endpointUrl, setEndpointUrl] = useState(initial?.endpointUrl ?? "");
+  const [regionLabel, setRegionLabel] = useState(initial?.regionLabel ?? "");
+  const [bboxWest, setBboxWest] = useState(
+    initial?.bboxWest !== null && initial?.bboxWest !== undefined
+      ? String(initial.bboxWest)
+      : "",
+  );
+  const [bboxSouth, setBboxSouth] = useState(
+    initial?.bboxSouth !== null && initial?.bboxSouth !== undefined
+      ? String(initial.bboxSouth)
+      : "",
+  );
+  const [bboxEast, setBboxEast] = useState(
+    initial?.bboxEast !== null && initial?.bboxEast !== undefined
+      ? String(initial.bboxEast)
+      : "",
+  );
+  const [bboxNorth, setBboxNorth] = useState(
+    initial?.bboxNorth !== null && initial?.bboxNorth !== undefined
+      ? String(initial.bboxNorth)
+      : "",
+  );
+  const [depthUnit, setDepthUnit] = useState<DbDataSourceDepthUnit>(
+    initial?.depthUnit ?? "feet",
+  );
+  const [minField, setMinField] = useState(initial?.minField ?? "DEPTHMIN");
+  const [maxField, setMaxField] = useState(initial?.maxField ?? "DEPTHMAX");
+  const [priority, setPriority] = useState(
+    initial ? String(initial.priority) : "100",
+  );
+  const [enabled, setEnabled] = useState(initial?.enabled ?? true);
+  const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [formError, setFormError] = useState<string | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    nameInputRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") onCancel();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onCancel]);
+
+  function handleFormSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmedName = name.trim();
+    const trimmedUrl = endpointUrl.trim();
+    if (!trimmedName) {
+      setFormError("Please enter a source name.");
+      return;
+    }
+    if (!trimmedUrl.toLowerCase().startsWith("https://")) {
+      setFormError("Endpoint URL must start with https://.");
+      return;
+    }
+
+    const rawBbox = [bboxWest.trim(), bboxSouth.trim(), bboxEast.trim(), bboxNorth.trim()];
+    const hasAnyBbox = rawBbox.some((v) => v.length > 0);
+    let parsedWest: number | null = null;
+    let parsedSouth: number | null = null;
+    let parsedEast: number | null = null;
+    let parsedNorth: number | null = null;
+
+    if (hasAnyBbox) {
+      if (rawBbox.some((v) => v.length === 0)) {
+        setFormError(
+          "Provide all four bounding box coordinates (West, South, East, North) or leave all four blank for global coverage.",
+        );
+        return;
+      }
+      parsedWest = Number(rawBbox[0]);
+      parsedSouth = Number(rawBbox[1]);
+      parsedEast = Number(rawBbox[2]);
+      parsedNorth = Number(rawBbox[3]);
+      if (
+        !Number.isFinite(parsedWest) ||
+        !Number.isFinite(parsedSouth) ||
+        !Number.isFinite(parsedEast) ||
+        !Number.isFinite(parsedNorth)
+      ) {
+        setFormError("Bounding box coordinates must be valid numbers.");
+        return;
+      }
+      if (parsedWest >= parsedEast || parsedSouth >= parsedNorth) {
+        setFormError("Bounding box requires West < East and South < North.");
+        return;
+      }
+    }
+
+    const parsedPriority = Number(priority);
+    if (!Number.isFinite(parsedPriority)) {
+      setFormError("Priority must be a valid number.");
+      return;
+    }
+
+    setFormError(null);
+    onSubmit({
+      name: trimmedName,
+      category,
+      providerType,
+      endpointUrl: trimmedUrl,
+      regionLabel: regionLabel.trim() || "Global",
+      bboxWest: parsedWest,
+      bboxSouth: parsedSouth,
+      bboxEast: parsedEast,
+      bboxNorth: parsedNorth,
+      depthUnit,
+      minField: providerType === "arcgis_polygons" ? minField.trim() : "",
+      maxField: providerType === "arcgis_polygons" ? maxField.trim() : "",
+      priority: Math.round(parsedPriority),
+      enabled,
+      notes: notes.trim(),
+    });
+  }
+
+  return createPortal(
+    <div
+      className="picker-modal-backdrop"
+      role="presentation"
+      onClick={onCancel}
+    >
+      <div
+        className="picker-modal confirm-modal db-prompt-modal db-source-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="db-source-modal-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="picker-modal-header">
+          <h3 id="db-source-modal-title">
+            {state.mode === "create"
+              ? "Add Elevation / Bathymetry Source"
+              : `Edit "${state.source?.name ?? "Data Source"}"`}
+          </h3>
+          <button
+            type="button"
+            className="picker-modal-close"
+            onClick={onCancel}
+            aria-label="Cancel"
+          >
+            <CloseIcon />
+          </button>
+        </div>
+
+        <form className="db-prompt-form" onSubmit={handleFormSubmit}>
+          {formError ? (
+            <p className="db-prompt-error" role="alert">
+              {formError}
+            </p>
+          ) : null}
+
+          <label className="db-prompt-field">
+            <span>Name</span>
+            <input
+              ref={nameInputRef}
+              type="text"
+              className="db-prompt-input"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Maine Lake Bathymetry"
+              maxLength={120}
+              required
+            />
+          </label>
+
+          <div className="db-prompt-row">
+            <label className="db-prompt-field">
+              <span>Category</span>
+              <select
+                className="db-prompt-input"
+                value={category}
+                onChange={(e) =>
+                  setCategory(e.target.value as DbDataSourceCategory)
+                }
+              >
+                <option value="bathymetry">Bathymetry (Depth)</option>
+                <option value="elevation">Elevation (Land)</option>
+              </select>
+            </label>
+
+            <label className="db-prompt-field">
+              <span>Provider Type</span>
+              <select
+                className="db-prompt-input"
+                value={providerType}
+                onChange={(e) =>
+                  setProviderType(e.target.value as DbDataSourceProviderType)
+                }
+              >
+                <option value="arcgis_polygons">
+                  ArcGIS REST Polygons (Layer)
+                </option>
+                <option value="arcgis_image">
+                  ArcGIS ImageServer (Raster)
+                </option>
+                <option value="xyz_terrarium">XYZ Terrarium Tiles</option>
+                <option value="reference">Reference / Catalog Only</option>
+              </select>
+            </label>
+          </div>
+
+          <label className="db-prompt-field">
+            <span>Endpoint URL (HTTPS)</span>
+            <input
+              type="url"
+              className="db-prompt-input"
+              value={endpointUrl}
+              onChange={(e) => setEndpointUrl(e.target.value)}
+              placeholder="https://example.gov/arcgis/rest/services/.../MapServer/1"
+              maxLength={500}
+              required
+            />
+          </label>
+
+          <div className="db-prompt-row">
+            <label className="db-prompt-field">
+              <span>Region Label</span>
+              <input
+                type="text"
+                className="db-prompt-input"
+                value={regionLabel}
+                onChange={(e) => setRegionLabel(e.target.value)}
+                placeholder="e.g. New Hampshire, USA"
+                maxLength={120}
+              />
+            </label>
+
+            <label className="db-prompt-field">
+              <span>Priority (higher overrides lower)</span>
+              <input
+                type="number"
+                className="db-prompt-input"
+                value={priority}
+                onChange={(e) => setPriority(e.target.value)}
+                min={0}
+                max={1000}
+                step={1}
+              />
+            </label>
+          </div>
+
+          <div className="db-prompt-field">
+            <span>Coverage Bounding Box (WGS84 — leave blank for Global)</span>
+            <div className="db-prompt-row db-prompt-row--4">
+              <input
+                type="number"
+                step="any"
+                className="db-prompt-input"
+                value={bboxWest}
+                onChange={(e) => setBboxWest(e.target.value)}
+                placeholder="West lon"
+                aria-label="West longitude"
+              />
+              <input
+                type="number"
+                step="any"
+                className="db-prompt-input"
+                value={bboxSouth}
+                onChange={(e) => setBboxSouth(e.target.value)}
+                placeholder="South lat"
+                aria-label="South latitude"
+              />
+              <input
+                type="number"
+                step="any"
+                className="db-prompt-input"
+                value={bboxEast}
+                onChange={(e) => setBboxEast(e.target.value)}
+                placeholder="East lon"
+                aria-label="East longitude"
+              />
+              <input
+                type="number"
+                step="any"
+                className="db-prompt-input"
+                value={bboxNorth}
+                onChange={(e) => setBboxNorth(e.target.value)}
+                placeholder="North lat"
+                aria-label="North latitude"
+              />
+            </div>
+          </div>
+
+          {category === "bathymetry" || providerType === "arcgis_polygons" ? (
+            <div className="db-prompt-row">
+              <label className="db-prompt-field">
+                <span>Depth / Elevation Unit</span>
+                <select
+                  className="db-prompt-input"
+                  value={depthUnit}
+                  onChange={(e) =>
+                    setDepthUnit(e.target.value as DbDataSourceDepthUnit)
+                  }
+                >
+                  <option value="feet">Feet (ft)</option>
+                  <option value="meters">Meters (m)</option>
+                </select>
+              </label>
+
+              {providerType === "arcgis_polygons" ? (
+                <div className="db-prompt-row">
+                  <label className="db-prompt-field">
+                    <span>Min Depth Field</span>
+                    <input
+                      type="text"
+                      className="db-prompt-input"
+                      value={minField}
+                      onChange={(e) => setMinField(e.target.value)}
+                      placeholder="DEPTHMIN"
+                      maxLength={64}
+                    />
+                  </label>
+                  <label className="db-prompt-field">
+                    <span>Max Depth Field</span>
+                    <input
+                      type="text"
+                      className="db-prompt-input"
+                      value={maxField}
+                      onChange={(e) => setMaxField(e.target.value)}
+                      placeholder="DEPTHMAX"
+                      maxLength={64}
+                    />
+                  </label>
+                </div>
+              ) : (
+                <div />
+              )}
+            </div>
+          ) : null}
+
+          <label className="db-prompt-field">
+            <span>Notes</span>
+            <textarea
+              className="db-prompt-textarea"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Agency attribution, schema notes, or limitations"
+              maxLength={800}
+              rows={2}
+            />
+          </label>
+
+          <label className="db-prompt-checkbox">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+            />
+            <span>Enable this source for live map rendering</span>
+          </label>
+
+          <div className="confirm-modal-actions">
+            <button
+              type="button"
+              className="save-theme-cancel"
+              onClick={onCancel}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="save-theme-confirm">
+              {state.mode === "create" ? "Add Source" : "Save Changes"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export default function DatabaseManagerView({
   onClose,
 }: DatabaseManagerViewProps) {
@@ -279,6 +702,7 @@ export default function DatabaseManagerView({
     dbLayouts,
     dbGpxRoutes,
     dbMarkers,
+    dbDataSources,
     refreshCatalog,
     saveThemeToDb,
     updateThemeInDb,
@@ -302,6 +726,10 @@ export default function DatabaseManagerView({
     updateProductInDb,
     deleteProductFromDb,
     bulkProductsInDb,
+    saveDataSourceToDb,
+    updateDataSourceInDb,
+    deleteDataSourceFromDb,
+    bulkDataSourcesInDb,
   } = useCatalog();
   const { user, isAuthLoading, signInWithGoogle, signOutUser } = useAuth();
   const { state, dispatch, mapRef } = usePosterContext();
@@ -312,9 +740,14 @@ export default function DatabaseManagerView({
   const [searchQuery, setSearchQuery] = useState("");
   const [lockFilter, setLockFilter] = useState<LockFilter>("all");
   const [layoutCategoryFilter, setLayoutCategoryFilter] = useState("all");
+  const [dataSourceCategoryFilter, setDataSourceCategoryFilter] = useState<
+    "all" | DbDataSourceCategory
+  >("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const [textPrompt, setTextPrompt] = useState<TextPromptState | null>(null);
+  const [dataSourceModal, setDataSourceModal] =
+    useState<DataSourceModalState | null>(null);
   const [pendingConfirm, setPendingConfirm] =
     useState<PendingConfirmState | null>(null);
   const [authPromptMessage, setAuthPromptMessage] = useState<string | null>(
@@ -334,6 +767,7 @@ export default function DatabaseManagerView({
     setSearchQuery("");
     setLockFilter("all");
     setLayoutCategoryFilter("all");
+    setDataSourceCategoryFilter("all");
     setBannerError(null);
     setBannerNotice(null);
   }, []);
@@ -342,12 +776,13 @@ export default function DatabaseManagerView({
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
-      if (textPrompt || pendingConfirm || authPromptMessage) return;
+      if (textPrompt || dataSourceModal || pendingConfirm || authPromptMessage)
+        return;
       onClose();
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [authPromptMessage, onClose, pendingConfirm, textPrompt]);
+  }, [authPromptMessage, dataSourceModal, onClose, pendingConfirm, textPrompt]);
 
   const counts = useMemo<Record<DbEntityKind, number>>(
     () => ({
@@ -356,6 +791,7 @@ export default function DatabaseManagerView({
       layouts: dbLayouts.length,
       gpxRoutes: dbGpxRoutes.length,
       markers: dbMarkers.length,
+      dataSources: dbDataSources.length,
     }),
     [
       dbProducts.length,
@@ -363,6 +799,7 @@ export default function DatabaseManagerView({
       dbLayouts.length,
       dbGpxRoutes.length,
       dbMarkers.length,
+      dbDataSources.length,
     ],
   );
 
@@ -524,6 +961,33 @@ export default function DatabaseManagerView({
     });
   }, [dbMarkers, matchesLockFilter, normalizedQuery]);
 
+  const filteredDataSources = useMemo(() => {
+    return dbDataSources.filter((item) => {
+      if (!matchesLockFilter(item.isLocked)) return false;
+      if (
+        dataSourceCategoryFilter !== "all" &&
+        item.category !== dataSourceCategoryFilter
+      ) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      return (
+        item.name.toLowerCase().includes(normalizedQuery) ||
+        item.id.toLowerCase().includes(normalizedQuery) ||
+        item.regionLabel.toLowerCase().includes(normalizedQuery) ||
+        item.endpointUrl.toLowerCase().includes(normalizedQuery) ||
+        item.category.toLowerCase().includes(normalizedQuery) ||
+        item.providerType.toLowerCase().includes(normalizedQuery) ||
+        (item.notes || "").toLowerCase().includes(normalizedQuery)
+      );
+    });
+  }, [
+    dbDataSources,
+    dataSourceCategoryFilter,
+    matchesLockFilter,
+    normalizedQuery,
+  ]);
+
   const visibleIds = useMemo(() => {
     switch (activeTab) {
       case "products":
@@ -536,9 +1000,12 @@ export default function DatabaseManagerView({
         return filteredGpxRoutes.map((item) => item.id);
       case "markers":
         return filteredMarkers.map((item) => item.id);
+      case "dataSources":
+        return filteredDataSources.map((item) => item.id);
     }
   }, [
     activeTab,
+    filteredDataSources,
     filteredGpxRoutes,
     filteredLayouts,
     filteredMarkers,
@@ -704,6 +1171,12 @@ export default function DatabaseManagerView({
           await updateGpxInDb(id, { isLocked: nextLocked }, confirmLocked);
         } else if (kind === "markers") {
           await updateMarkerInDb(id, { isLocked: nextLocked }, confirmLocked);
+        } else if (kind === "dataSources") {
+          await updateDataSourceInDb(
+            id,
+            { isLocked: nextLocked },
+            confirmLocked,
+          );
         }
       });
     };
@@ -894,8 +1367,120 @@ export default function DatabaseManagerView({
           label: newName,
           svgDataUrl: source.svgDataUrl,
         });
+      } else if (prompt.kind === "dataSources") {
+        const source = dbDataSources.find((s) => s.id === prompt.id);
+        if (!source) return;
+        const newId = slugifyId(
+          "source",
+          newName,
+          new Set(dbDataSources.map((s) => s.id)),
+        );
+        await saveDataSourceToDb({
+          id: newId,
+          name: newName,
+          category: source.category,
+          providerType: source.providerType,
+          endpointUrl: source.endpointUrl,
+          regionLabel: source.regionLabel,
+          bboxWest: source.bboxWest,
+          bboxSouth: source.bboxSouth,
+          bboxEast: source.bboxEast,
+          bboxNorth: source.bboxNorth,
+          depthUnit: source.depthUnit,
+          minField: source.minField,
+          maxField: source.maxField,
+          priority: source.priority,
+          enabled: source.enabled,
+          notes: source.notes,
+        });
       }
     }, `Created "${newName}".`);
+  }
+
+  /* ─── Data Source Create / Edit / Toggle ─── */
+  function openCreateDataSourceModal() {
+    if (!requireEditAuth("add data sources")) return;
+    setDataSourceModal({ mode: "create" });
+  }
+
+  function openEditDataSourceModal(source: DbDataSourceRecord) {
+    if (!requireEditAuth("edit data sources")) return;
+    setDataSourceModal({ mode: "edit", source });
+  }
+
+  function handleToggleDataSourceEnabled(source: DbDataSourceRecord) {
+    if (!requireEditAuth("toggle data sources")) return;
+    const nextEnabled = !source.enabled;
+    const executeToggle = async (confirmLocked: boolean) => {
+      await runMutation(
+        async () => {
+          await updateDataSourceInDb(
+            source.id,
+            { enabled: nextEnabled },
+            confirmLocked,
+          );
+        },
+        `${nextEnabled ? "Enabled" : "Disabled"} "${source.name}".`,
+      );
+    };
+
+    if (source.isLocked) {
+      setPendingConfirm({
+        title: "Locked Data Source — Confirm Change",
+        message: `"${source.name}" is LOCKED.\n\nConfirm ${nextEnabled ? "enabling" : "disabling"} it?`,
+        confirmLabel: nextEnabled ? "Enable Locked Source" : "Disable Locked Source",
+        destructive: true,
+        onConfirm: () => executeToggle(true),
+      });
+      return;
+    }
+
+    void executeToggle(false);
+  }
+
+  function handleDataSourceModalSubmit(
+    values: Omit<DbDataSourceInput, "id">,
+  ) {
+    if (!dataSourceModal) return;
+    const modal = dataSourceModal;
+    setDataSourceModal(null);
+
+    if (modal.mode === "create") {
+      const newId = slugifyId(
+        "source",
+        values.name,
+        new Set(dbDataSources.map((s) => s.id)),
+      );
+      void runMutation(async () => {
+        await saveDataSourceToDb({
+          id: newId,
+          ...values,
+        });
+      }, `Added "${values.name}".`);
+      return;
+    }
+
+    const existing = modal.source;
+    if (!existing) return;
+
+    const executeUpdate = async (confirmLocked: boolean) => {
+      await runMutation(async () => {
+        await updateDataSourceInDb(existing.id, values, confirmLocked);
+      }, `Updated "${values.name}".`);
+    };
+
+    if (existing.isLocked) {
+      setPendingConfirm({
+        title: "Locked Data Source — Confirm Edit",
+        message: `"${existing.name}" is LOCKED to protect against accidental edits.\n\nConfirm saving your changes?`,
+        confirmLabel: "Save Changes",
+        destructive: true,
+        onConfirm: () => executeUpdate(true),
+      });
+      return;
+    }
+
+    void executeUpdate(false);
   }
 
   /* ─── Single Delete ─── */
@@ -936,6 +1521,8 @@ export default function DatabaseManagerView({
             await deleteGpxFromDb(id, isLocked);
           } else if (kind === "markers") {
             await deleteMarkerFromDb(id, isLocked);
+          } else if (kind === "dataSources") {
+            await deleteDataSourceFromDb(id, isLocked);
           }
           setSelectedIds((prev) => {
             const next = new Set(prev);
@@ -962,6 +1549,10 @@ export default function DatabaseManagerView({
     }
     if (activeTab === "gpxRoutes") {
       return dbGpxRoutes.filter((g) => selectedIds.has(g.id) && g.isLocked)
+        .length;
+    }
+    if (activeTab === "dataSources") {
+      return dbDataSources.filter((s) => selectedIds.has(s.id) && s.isLocked)
         .length;
     }
     return dbMarkers.filter((m) => selectedIds.has(m.id) && m.isLocked).length;
@@ -994,6 +1585,8 @@ export default function DatabaseManagerView({
           await bulkGpxInDb(action, ids, confirmLocked);
         } else if (activeTab === "markers") {
           await bulkMarkersInDb(action, ids, confirmLocked);
+        } else if (activeTab === "dataSources") {
+          await bulkDataSourcesInDb(action, ids, confirmLocked);
         }
         setSelectedIds(new Set());
       }, `${action === "delete" ? "Deleted" : action === "lock" ? "Locked" : "Unlocked"} ${ids.length} item${ids.length === 1 ? "" : "s"}.`);
@@ -1107,7 +1700,8 @@ export default function DatabaseManagerView({
               <span className="db-manager-subtitle">
                 {counts.products} products &middot; {counts.themes} themes
                 &middot; {counts.layouts} layouts &middot; {counts.gpxRoutes}{" "}
-                GPX &middot; {counts.markers} markers
+                GPX &middot; {counts.markers} markers &middot;{" "}
+                {counts.dataSources} sources
               </span>
             </div>
           </div>
@@ -1230,6 +1824,23 @@ export default function DatabaseManagerView({
                 ))}
               </select>
             ) : null}
+
+            {activeTab === "dataSources" ? (
+              <select
+                className="db-category-select"
+                aria-label="Filter by data source category"
+                value={dataSourceCategoryFilter}
+                onChange={(e) =>
+                  setDataSourceCategoryFilter(
+                    e.target.value as "all" | DbDataSourceCategory,
+                  )
+                }
+              >
+                <option value="all">All types</option>
+                <option value="bathymetry">Bathymetry</option>
+                <option value="elevation">Elevation</option>
+              </select>
+            ) : null}
           </div>
 
           <div className="db-toolbar-right">
@@ -1292,6 +1903,18 @@ export default function DatabaseManagerView({
                   <span>Upload Marker</span>
                 </button>
               </>
+            ) : null}
+
+            {activeTab === "dataSources" ? (
+              <button
+                type="button"
+                className="db-btn db-btn--primary"
+                disabled={isMutating}
+                onClick={openCreateDataSourceModal}
+              >
+                <AddIcon />
+                <span>Add Data Source</span>
+              </button>
             ) : null}
           </div>
         </div>
@@ -2238,6 +2861,187 @@ export default function DatabaseManagerView({
               </div>
             )
           ) : null}
+
+          {/* 6. DATA SOURCES TAB */}
+          {activeTab === "dataSources" ? (
+            filteredDataSources.length === 0 ? (
+              <div className="db-empty-state">
+                <p>
+                  {dbDataSources.length === 0
+                    ? "No elevation or bathymetry data sources configured yet. Click Add Data Source above."
+                    : "No data sources match your current search or filter."}
+                </p>
+              </div>
+            ) : (
+              <div className="db-grid db-grid--sources">
+                {filteredDataSources.map((src) => {
+                  const isChecked = selectedIds.has(src.id);
+                  const isLiveProvider = src.providerType !== "reference";
+                  return (
+                    <article
+                      key={src.id}
+                      className={`db-card db-card--source${
+                        isChecked ? " is-checked" : ""
+                      }${src.isLocked ? " is-locked" : ""}${
+                        src.enabled ? " is-active-on-map" : " is-disabled"
+                      }`}
+                    >
+                      <div className="db-card-content">
+                        <div className="db-source-header">
+                          <div className="db-card-top">
+                            <label className="db-checkbox-wrap">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => toggleSelect(src.id)}
+                                aria-label={`Select ${src.name}`}
+                              />
+                            </label>
+
+                            <button
+                              type="button"
+                              className="db-card-title-btn"
+                              onClick={() => openEditDataSourceModal(src)}
+                              title={`Edit "${src.name}"`}
+                            >
+                              <span className="db-card-title">{src.name}</span>
+                              {src.isLocked ? (
+                                <LockIcon
+                                  className="db-lock-icon"
+                                  aria-label="Locked"
+                                />
+                              ) : null}
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            className={`db-source-status-btn${
+                              src.enabled ? " is-enabled" : ""
+                            }`}
+                            disabled={isMutating}
+                            onClick={() => handleToggleDataSourceEnabled(src)}
+                            title={
+                              src.enabled
+                                ? "Click to disable this source"
+                                : "Click to enable this source"
+                            }
+                          >
+                            <span className="db-source-status-dot" />
+                            <span>
+                              {src.enabled
+                                ? isLiveProvider
+                                  ? "Active"
+                                  : "Saved"
+                                : "Off"}
+                            </span>
+                          </button>
+                        </div>
+
+                        <div className="db-source-badges">
+                          <span
+                            className={`db-source-badge db-source-badge--${src.category}`}
+                          >
+                            {src.category === "bathymetry"
+                              ? "Bathymetry"
+                              : "Elevation"}
+                          </span>
+                          <span className="db-source-badge">
+                            {PROVIDER_TYPE_LABELS[src.providerType]}
+                          </span>
+                          <span className="db-source-badge">
+                            Priority {src.priority}
+                          </span>
+                          {src.isBuiltin ? (
+                            <span className="db-source-badge">Built-in</span>
+                          ) : null}
+                        </div>
+
+                        <p className="db-card-meta">
+                          {src.regionLabel || "Global"} &middot;{" "}
+                          {formatBboxSummary(src)}
+                          {src.providerType === "arcgis_polygons" &&
+                          (src.minField || src.maxField)
+                            ? ` · ${src.minField}/${src.maxField} (${src.depthUnit})`
+                            : src.category === "bathymetry"
+                              ? ` · ${src.depthUnit}`
+                              : ""}
+                        </p>
+
+                        <p className="db-source-url" title={src.endpointUrl}>
+                          {src.endpointUrl}
+                        </p>
+
+                        {src.notes ? (
+                          <p className="db-card-description">{src.notes}</p>
+                        ) : null}
+
+                        <div className="db-card-actions">
+                          <button
+                            type="button"
+                            className="db-action-btn db-action-btn--load"
+                            disabled={isMutating}
+                            onClick={() => openEditDataSourceModal(src)}
+                          >
+                            <EditIcon />
+                            <span>Edit</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="db-action-btn"
+                            disabled={isMutating}
+                            onClick={() =>
+                              openDuplicateModal("dataSources", src.id, src.name)
+                            }
+                          >
+                            <CopyIcon />
+                            <span>Duplicate</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className={`db-action-btn${
+                              src.isLocked ? " is-locked" : ""
+                            }`}
+                            disabled={isMutating}
+                            onClick={() =>
+                              handleToggleLock(
+                                "dataSources",
+                                src.id,
+                                src.name,
+                                src.isLocked,
+                              )
+                            }
+                          >
+                            {src.isLocked ? <LockIcon /> : <UnlockIcon />}
+                            <span>{src.isLocked ? "Locked" : "Lock"}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="db-action-btn db-action-btn--danger"
+                            disabled={isMutating}
+                            onClick={() =>
+                              requestDeleteItem(
+                                "dataSources",
+                                src.id,
+                                src.name,
+                                src.isLocked,
+                              )
+                            }
+                            aria-label={`Delete ${src.name}`}
+                          >
+                            <TrashIcon />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )
+          ) : null}
         </main>
       </div>
 
@@ -2247,6 +3051,14 @@ export default function DatabaseManagerView({
           state={textPrompt}
           onSubmit={handleTextPromptSubmit}
           onCancel={() => setTextPrompt(null)}
+        />
+      ) : null}
+
+      {dataSourceModal ? (
+        <DataSourceFormModal
+          state={dataSourceModal}
+          onSubmit={handleDataSourceModalSubmit}
+          onCancel={() => setDataSourceModal(null)}
         />
       ) : null}
 

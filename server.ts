@@ -667,15 +667,13 @@ function formatApiError(error: unknown): {
   const attemptsText =
     attempts.length > 0 ? ` Tried: ${attempts.join(" → ")}.` : "";
 
-  if (
-    status === 403 ||
-    /API_KEY_INVALID|PERMISSION_DENIED/i.test(`${info.statusText} ${info.detail}`)
-  ) {
+  if (isAuthError(rootError)) {
     return {
       status: status === 400 || status === 403 ? status : 403,
-      message: "Gemini API key was rejected or is not configured.",
+      message:
+        "Gemini API key was rejected. Please check or select a valid GEMINI_API_KEY in Settings > Secrets.",
       summary:
-        "Authentication with the Gemini API failed. Please check your API key in Settings > Secrets.",
+        "Authentication with the Gemini API failed. Please check your GEMINI_API_KEY in Settings > Secrets.",
       retryable: false,
     };
   }
@@ -702,7 +700,7 @@ function formatApiError(error: unknown): {
       : `Unexpected AI service error (HTTP ${status}).`;
   return {
     status: status >= 400 && status < 600 ? status : 500,
-    message: "Theme Designer couldn't complete that request.",
+    message: "The AI request couldn't be completed.",
     summary: `${cleanDetail}${attemptsText}`,
     retryable: status >= 500 || status === 408,
   };
@@ -1201,7 +1199,7 @@ async function startServer() {
         }
         res.setHeader("Content-Type", "image/png");
         res.setHeader("X-Content-Type-Options", "nosniff");
-        res.setHeader("Cache-Control", "public, max-age=604800, immutable");
+        res.setHeader("Cache-Control", "public, max-age=300");
         res.status(200).send(png);
       } catch (error) {
         console.warn(`[bathymetry] Tile fetch failed (${z}/${x}/${y}):`, error);

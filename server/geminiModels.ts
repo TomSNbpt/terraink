@@ -1,5 +1,5 @@
 export const PRIMARY_GEMINI_MODEL = "gemini-4-hydrogen";
-export const FALLBACK_GEMINI_MODEL = "gemini-3.1-flash-lite";
+export const FALLBACK_GEMINI_MODEL = "gemini-3.5-flash-lite";
 export const GEMINI_MODEL_CHAIN = [
   PRIMARY_GEMINI_MODEL,
   FALLBACK_GEMINI_MODEL,
@@ -59,7 +59,12 @@ export function extractUpstreamErrorInfo(error: unknown): UpstreamErrorInfo {
     if (jsonStart >= 0 && jsonEnd > jsonStart) {
       try {
         const parsed = JSON.parse(rawMessage.slice(jsonStart, jsonEnd + 1)) as {
-          error?: { code?: unknown; message?: unknown; status?: unknown };
+          error?: {
+            code?: unknown;
+            message?: unknown;
+            status?: unknown;
+            details?: Array<{ reason?: unknown }>;
+          };
         };
         if (parsed?.error) {
           if (typeof parsed.error.code === "number" && !status) {
@@ -67,6 +72,14 @@ export function extractUpstreamErrorInfo(error: unknown): UpstreamErrorInfo {
           }
           if (typeof parsed.error.status === "string") {
             statusText = parsed.error.status;
+          }
+          if (Array.isArray(parsed.error.details)) {
+            const reasons = parsed.error.details
+              .map((d) => (typeof d?.reason === "string" ? d.reason : ""))
+              .filter(Boolean);
+            if (reasons.length > 0) {
+              statusText = [statusText, ...reasons].filter(Boolean).join(" ");
+            }
           }
           if (
             typeof parsed.error.message === "string" &&
@@ -93,7 +106,7 @@ export function isAuthError(error: unknown): boolean {
   const info = extractUpstreamErrorInfo(error);
   return (
     info.status === 403 ||
-    /API_KEY_INVALID|PERMISSION_DENIED/i.test(
+    /API_KEY_INVALID|PERMISSION_DENIED|API key not valid|invalid api key/i.test(
       `${info.statusText} ${info.detail}`,
     )
   );

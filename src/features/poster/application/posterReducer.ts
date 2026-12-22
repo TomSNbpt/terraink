@@ -12,7 +12,16 @@ import type {
   PapercutBathyPalette,
   PapercutPalette,
 } from "@/features/map/infrastructure/papercutTerrain";
+import {
+  normalizeTerrainStyle,
+  type TerrainStyle,
+  type WatercolorBrushStyle,
+} from "@/features/map/infrastructure/watercolorTerrain";
 import type { RoadPathStyle } from "@/features/map/infrastructure/maplibreStyle";
+import {
+  normalizeArtisticRenderingConfig,
+  type ArtisticRenderingConfig,
+} from "@/features/map/domain/artisticRendering";
 import {
   cloneOverlayGradients,
   type OverlayGradientsConfig,
@@ -151,6 +160,7 @@ export interface PosterForm {
   roadPathThickness: string;
   includeRoadMinorLow: boolean;
   includeRoadOutline: boolean;
+  artisticRendering: ArtisticRenderingConfig;
   includeTerrain3d: boolean;
   googleTerrain3dMode: GoogleTerrain3dMode;
   includeHillshade: boolean;
@@ -164,6 +174,7 @@ export interface PosterForm {
   contourDensity: ContourDensity;
   contourOpacity: string;
   contourColor: string;
+  terrainStyle: TerrainStyle;
   includeSatelliteLand: boolean;
   satelliteImagerySource: SatelliteImagerySource;
   satelliteSeamlessColor: boolean;
@@ -190,6 +201,12 @@ export interface PosterForm {
   papercutBathyMinDepth: string;
   papercutBathyShallowColor: string;
   papercutBathyDeepColor: string;
+  includeWatercolor: boolean;
+  includeWatercolorBathy: boolean;
+  watercolorBrushStyle: WatercolorBrushStyle;
+  watercolorEdgeBleed: string;
+  watercolorPigmentPooling: string;
+  watercolorPaperGrain: string;
   showMarkers: boolean;
   overlayGradients: OverlayGradientsConfig;
   elevationProfile: ElevationProfileConfig;
@@ -268,6 +285,7 @@ export type PosterAction =
   | { type: "SET_COLOR"; key: string; value: string }
   | { type: "SET_OVERLAY_GRADIENTS"; overlayGradients: OverlayGradientsConfig }
   | { type: "SET_ELEVATION_PROFILE"; elevationProfile: ElevationProfileConfig }
+  | { type: "SET_ARTISTIC_RENDERING"; artisticRendering: ArtisticRenderingConfig }
   | { type: "SET_CUSTOM_COLORS"; colors: Record<string, string> }
   | { type: "RESET_COLORS" }
   | { type: "RESET_ACTIVE_THEME_DESIGN" }
@@ -425,13 +443,78 @@ export function posterReducer(
         nextForm.satelliteColorMode = "natural";
       }
 
-      if (action.name === "includePapercut" && Boolean(action.value)) {
-        nextForm.includeSatelliteLand = false;
+      if (action.name === "terrainStyle") {
+        const nextStyle = normalizeTerrainStyle(action.value);
+        nextForm.terrainStyle = nextStyle;
+        if (nextStyle === "none") {
+          nextForm.includeSatelliteLand = false;
+          nextForm.includePapercut = false;
+          nextForm.includePapercutBathy = false;
+          nextForm.includeWatercolor = false;
+          nextForm.includeWatercolorBathy = false;
+        } else if (nextStyle === "satellite") {
+          nextForm.includeSatelliteLand = true;
+          nextForm.includePapercut = false;
+          nextForm.includePapercutBathy = false;
+          nextForm.includeWatercolor = false;
+          nextForm.includeWatercolorBathy = false;
+        } else if (nextStyle === "papercut") {
+          const hadLand =
+            state.form.terrainStyle === "watercolor"
+              ? state.form.includeWatercolor
+              : state.form.includePapercut;
+          const hadWater =
+            state.form.terrainStyle === "watercolor"
+              ? state.form.includeWatercolorBathy
+              : state.form.includePapercutBathy;
+          nextForm.includeSatelliteLand = false;
+          nextForm.includeWatercolor = false;
+          nextForm.includeWatercolorBathy = false;
+          nextForm.includePapercut = hadLand || !hadWater;
+          nextForm.includePapercutBathy = hadWater;
+        } else if (nextStyle === "watercolor") {
+          const hadLand =
+            state.form.terrainStyle === "papercut"
+              ? state.form.includePapercut
+              : state.form.includeWatercolor;
+          const hadWater =
+            state.form.terrainStyle === "papercut"
+              ? state.form.includePapercutBathy
+              : state.form.includeWatercolorBathy;
+          nextForm.includeSatelliteLand = false;
+          nextForm.includePapercut = false;
+          nextForm.includePapercutBathy = false;
+          nextForm.includeWatercolor = hadLand || !hadWater;
+          nextForm.includeWatercolorBathy = hadWater;
+        }
       } else if (
-        action.name === "includeSatelliteLand" &&
+        (action.name === "includePapercut" ||
+          action.name === "includePapercutBathy") &&
         Boolean(action.value)
       ) {
+        nextForm.terrainStyle = "papercut";
+        nextForm.includeSatelliteLand = false;
+        nextForm.includeWatercolor = false;
+        nextForm.includeWatercolorBathy = false;
+      } else if (
+        (action.name === "includeWatercolor" ||
+          action.name === "includeWatercolorBathy") &&
+        Boolean(action.value)
+      ) {
+        nextForm.terrainStyle = "watercolor";
+        nextForm.includeSatelliteLand = false;
         nextForm.includePapercut = false;
+        nextForm.includePapercutBathy = false;
+      } else if (action.name === "includeSatelliteLand") {
+        if (Boolean(action.value)) {
+          nextForm.terrainStyle = "satellite";
+          nextForm.includePapercut = false;
+          nextForm.includePapercutBathy = false;
+          nextForm.includeWatercolor = false;
+          nextForm.includeWatercolorBathy = false;
+        } else if (state.form.terrainStyle === "satellite") {
+          nextForm.terrainStyle = "none";
+        }
       }
 
       const nextDisplayNameOverrides = { ...state.displayNameOverrides };
@@ -668,6 +751,17 @@ export function posterReducer(
         form: {
           ...state.form,
           elevationProfile: cloneElevationProfile(action.elevationProfile),
+        },
+      };
+
+    case "SET_ARTISTIC_RENDERING":
+      return {
+        ...state,
+        form: {
+          ...state.form,
+          artisticRendering: normalizeArtisticRenderingConfig(
+            action.artisticRendering,
+          ),
         },
       };
 

@@ -129,6 +129,16 @@ interface PaperTextureData {
   delta: Float32Array;
 }
 
+export interface PapercutLandSurfaceSample {
+  size: number;
+  rgb: Uint8Array;
+  shadowAlpha: Uint8Array;
+  bevelAlpha: Uint8Array;
+  cutEdge: Uint8Array;
+}
+
+const LAND_SURFACE_CACHE_LIMIT = 140;
+
 const decodedDemCache = new Map<string, Float32Array>();
 const inFlightDemDecode = new Map<string, Promise<Float32Array | null>>();
 const decodedBathyDemCache = new Map<string, Float32Array>();
@@ -136,11 +146,47 @@ const inFlightBathyDemDecode = new Map<string, Promise<Float32Array | null>>();
 const decodedVectorWaterCache = new Map<string, Uint8Array>();
 const inFlightVectorWaterDecode = new Map<string, Promise<Uint8Array>>();
 const renderedTileCache = new Map<string, ArrayBuffer>();
+const landSurfaceSampleCache = new Map<string, PapercutLandSurfaceSample>();
+const inFlightLandSurface = new Map<
+  string,
+  Promise<PapercutLandSurfaceSample | null>
+>();
 let openFreeMapTileTemplatePromise: Promise<string | null> | null = null;
 let waterRasterCanvas: HTMLCanvasElement | null = null;
 let waterRasterCtx: CanvasRenderingContext2D | null = null;
 let paperTexturePromise: Promise<PaperTextureData | null> | null = null;
 let papercutProtocolsRegistered = false;
+let bathySourceVersion = 2;
+
+export const PAPERCUT_TILE_SIZE = TILE_SIZE;
+export const PAPERCUT_PAD = PAD;
+export const PAPERCUT_PADDED_SIZE = PADDED_SIZE;
+export type PapercutPaperTextureData = PaperTextureData;
+
+const bathyVersionListeners = new Set<() => void>();
+
+export function onPapercutBathySourceVersionBump(listener: () => void): void {
+  bathyVersionListeners.add(listener);
+}
+
+export function getPapercutBathySourceVersion(): number {
+  return bathySourceVersion;
+}
+
+export function bumpPapercutBathySourceVersion(): number {
+  bathySourceVersion += 1;
+  decodedBathyDemCache.clear();
+  inFlightBathyDemDecode.clear();
+  for (const key of Array.from(renderedTileCache.keys())) {
+    if (key.startsWith("bathy|")) {
+      renderedTileCache.delete(key);
+    }
+  }
+  for (const listener of bathyVersionListeners) {
+    listener();
+  }
+  return bathySourceVersion;
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -385,6 +431,10 @@ export function resolvePapercutBathyRampColors(
   return PRESET_BATHY_RAMPS[safePalette];
 }
 
+export function parsePapercutHexTriplet(hex: string): [number, number, number] {
+  return parseHexTriplet(hex);
+}
+
 function parseHexTriplet(hex: string): [number, number, number] {
   const clean = normalizeHexColor(hex) || "#e7e1d4";
   return [
@@ -392,6 +442,13 @@ function parseHexTriplet(hex: string): [number, number, number] {
     Number.parseInt(clean.slice(3, 5), 16),
     Number.parseInt(clean.slice(5, 7), 16),
   ];
+}
+
+export function samplePapercutColorRamp(
+  rampRgb: [number, number, number][],
+  tInput: number,
+): [number, number, number] {
+  return sampleColorRamp(rampRgb, tInput);
 }
 
 function sampleColorRamp(
@@ -417,7 +474,7 @@ function sampleColorRamp(
  * Lazily loads the authentic 512x512 seamless paper fiber PNG texture embedded
  * inside the user's attached PaperCut ArcGIS .stylx JSON asset.
  */
-async function loadPaperGrainTexture(): Promise<PaperTextureData | null> {
+export async function loadPaperGrainTexture(): Promise<PaperTextureData | null> {
   if (paperTexturePromise) {
     return paperTexturePromise;
   }
@@ -538,7 +595,7 @@ async function fetchDecodedDemElevations(
 
 function resolveBathymetryTileUrl(): string {
   if (typeof window !== "undefined" && window.location?.origin) {
-    return `${window.location.origin}/api/elevation/bathymetry/{z}/{x}/{y}.png`;
+    return `${window.location.origin}/api/elevation/bathymetry/{z}/{x}/{y}.png?v=${bathySourceVersion}`;
   }
   return resolveTerrariumTileUrl();
 }
@@ -764,7 +821,7 @@ const NEIGHBOR_OFFSETS: ReadonlyArray<readonly [number, number]> = [
  * Assembles a seamless (256 + 2*PAD)^2 elevation grid at native zoom `z` by
  * stitching the center tile with PAD-pixel strips from its 8 neighbors.
  */
-async function buildPaddedNativeGrid(
+export async function buildPaddedNativeGrid(
   z: number,
   x: number,
   y: number,
@@ -815,7 +872,7 @@ async function buildPaddedNativeGrid(
  * zoom `z` from NOAA NCEI's DEM_global_mosaic proxy (includes Great Lakes
  * lakebeds, high-res US coastal bathymetry, and global ocean bathymetry).
  */
-async function buildPaddedBathymetrySourceGrid(
+export async function buildPaddedBathymetrySourceGrid(
   z: number,
   x: number,
   y: number,
@@ -1036,7 +1093,7 @@ async function fetchVectorWaterMask(
  * OpenFreeMap vector tiles so lakes, ponds, rivers, and tidal flats without
  * NOAA bathymetry still receive crisp papercut cutouts and deeper centers.
  */
-async function buildPaddedVectorWaterMask(
+export async function buildPaddedVectorWaterMask(
   z: number,
   x: number,
   y: number,
@@ -1132,7 +1189,7 @@ function edt1d(
  * Exact O(N) 2-pass Felzenszwalb-Huttenlocher Euclidean Distance Transform
  * computing each water pixel's distance in pixels from the nearest dry shore.
  */
-function computeShoreDistanceGrid(
+export function computeShoreDistanceGrid(
   vecWaterAlpha: Uint8Array,
   size: number,
 ): Float32Array {
@@ -1172,7 +1229,7 @@ function computeShoreDistanceGrid(
 /**
  * 2-pass separable box blur approximating ArcGIS Focal Statistics smoothing.
  */
-function smoothScalarGrid(
+export function smoothScalarGrid(
   src: Float32Array,
   size: number,
   radius: number,
@@ -1223,12 +1280,12 @@ const LAND_HYP_SHIFT = 150;
 const SQRT_LAND_HYP_SHIFT = Math.sqrt(LAND_HYP_SHIFT);
 const LAND_LOG_RAMP_DENOM = Math.log1p(5500 / 90);
 
-function forwardLandWarp(elevMeters: number): number {
+export function forwardLandWarp(elevMeters: number): number {
   const clamped = elevMeters > 0 ? elevMeters : 0;
   return Math.sqrt(clamped + LAND_HYP_SHIFT) - SQRT_LAND_HYP_SHIFT;
 }
 
-function inverseLandWarp(warped: number): number {
+export function inverseLandWarp(warped: number): number {
   const v = Math.max(0, warped) + SQRT_LAND_HYP_SHIFT;
   return Math.max(0, v * v - LAND_HYP_SHIFT);
 }
@@ -1241,17 +1298,17 @@ const BATHY_HYP_SHIFT = 80;
 const SQRT_BATHY_HYP_SHIFT = Math.sqrt(BATHY_HYP_SHIFT);
 const BATHY_LOG_RAMP_DENOM = Math.log1p(5500 / 65);
 
-function forwardDepthWarp(depthMeters: number): number {
+export function forwardDepthWarp(depthMeters: number): number {
   const clamped = depthMeters > 0 ? depthMeters : 0;
   return Math.sqrt(clamped + BATHY_HYP_SHIFT) - SQRT_BATHY_HYP_SHIFT;
 }
 
-function inverseDepthWarp(warped: number): number {
+export function inverseDepthWarp(warped: number): number {
   const v = Math.max(0, warped) + SQRT_BATHY_HYP_SHIFT;
   return Math.max(0, v * v - BATHY_HYP_SHIFT);
 }
 
-function resolveBandScale(z: number, steps: number): number {
+export function resolveBandScale(z: number, steps: number): number {
   const stepMult = 0.45 + ((steps - 1) / 9) * 1.35;
   const zoomBase =
     z <= 5
@@ -1276,7 +1333,7 @@ function resolveBandScale(z: number, steps: number): number {
   return zoomBase * stepMult;
 }
 
-function resolveBathyBandScale(z: number, steps: number): number {
+export function resolveBathyBandScale(z: number, steps: number): number {
   const stepMult = 0.45 + ((steps - 1) / 9) * 1.35;
   const zoomBase =
     z <= 5
@@ -1301,12 +1358,12 @@ function resolveBathyBandScale(z: number, steps: number): number {
   return zoomBase * stepMult;
 }
 
-function elevationToRampT(elevMeters: number): number {
+export function elevationToRampT(elevMeters: number): number {
   if (elevMeters <= 0) return 0;
   return clamp(Math.log1p(elevMeters / 90) / LAND_LOG_RAMP_DENOM, 0, 1);
 }
 
-function depthToRampT(depthMeters: number): number {
+export function depthToRampT(depthMeters: number): number {
   if (depthMeters <= 0) return 0;
   return clamp(Math.log1p(depthMeters / 65) / BATHY_LOG_RAMP_DENOM, 0, 1);
 }
@@ -1408,6 +1465,7 @@ function blurSameBandScalar(
 function computeSoftShadowField(
   bandIdx: Int16Array,
   shadowNorm: number,
+  coastBoost = 1,
 ): Float32Array {
   const totalPixels = PADDED_SIZE * PADDED_SIZE;
   const rawSoftShadow = new Float32Array(totalPixels);
@@ -1432,7 +1490,13 @@ function computeSoftShadowField(
         const qb = bandIdx[sy * PADDED_SIZE + sx];
         if (qb > b) {
           const diff = qb - b;
-          const stackBoost = diff === 1 ? 1 : diff === 2 ? 1.32 : 1.55;
+          let stackBoost = diff === 1 ? 1 : diff === 2 ? 1.32 : 1.55;
+          if (coastBoost > 1 && qb === 0) {
+            stackBoost = Math.max(
+              stackBoost,
+              diff === 1 ? coastBoost : coastBoost * 1.16,
+            );
+          }
           acc += tap[2] * stackBoost;
         }
       }
@@ -1455,7 +1519,7 @@ function renderLandPapercutTileImageData(
   paperGrain: number,
   rampRgb: [number, number, number][],
   paperTexture: PaperTextureData | null,
-): ImageData {
+): { imageData: ImageData; surface: PapercutLandSurfaceSample } {
   const totalPixels = PADDED_SIZE * PADDED_SIZE;
   const clampedLand = new Float32Array(totalPixels);
   const applyCurve = exaggeration > 1.001;
@@ -1509,6 +1573,10 @@ function renderLandPapercutTileImageData(
   const softShadow = computeSoftShadowField(bandIdx, shadowNorm);
 
   const outPixels = new Uint8ClampedArray(TILE_SIZE * TILE_SIZE * 4);
+  const surfaceRgb = new Uint8Array(TILE_SIZE * TILE_SIZE * 3);
+  const surfaceShadow = new Uint8Array(TILE_SIZE * TILE_SIZE);
+  const surfaceBevel = new Uint8Array(TILE_SIZE * TILE_SIZE);
+  const surfaceCutEdge = new Uint8Array(TILE_SIZE * TILE_SIZE);
   const texW = paperTexture?.width ?? 0;
   const texH = paperTexture?.height ?? 0;
   const texDelta = paperTexture?.delta ?? null;
@@ -1549,8 +1617,10 @@ function renderLandPapercutTileImageData(
       let g = baseColor[1];
       let bl = baseColor[2];
 
+      let cutEdgeFactor = 0;
       if (b > 0 && grad > 1e-4 && frac < grad * 0.85) {
         const coverage = clamp(frac / (grad * 0.85), 0, 1);
+        cutEdgeFactor = 1 - coverage;
         const lowerColor = getBandColor(b - 1);
         const lowerDarken = 1 - 0.34 * shadowNorm;
         r = lowerColor[0] * lowerDarken * (1 - coverage) + r * coverage;
@@ -1570,6 +1640,8 @@ function renderLandPapercutTileImageData(
         bl = bl * mul + lift;
       }
 
+      let totalShadowAlpha = 0;
+      let bevelAlpha = 0;
       if (shadowNorm > 0.005) {
         let contact = 0;
         const threshold = b + 1;
@@ -1593,7 +1665,7 @@ function renderLandPapercutTileImageData(
         const penumbra = softShadow[idx];
         const contactAlpha = contact * 0.42 * shadowNorm;
         const penumbraAlpha = penumbra * 0.34 * shadowNorm;
-        const totalShadowAlpha = clamp(
+        totalShadowAlpha = clamp(
           1 - (1 - contactAlpha) * (1 - penumbraAlpha),
           0,
           0.74,
@@ -1615,7 +1687,7 @@ function renderLandPapercutTileImageData(
                 ? clamp((gxSlope + gySlope) / (grad * 1.4142), 0.15, 1)
                 : 0.65;
             const organicMod = clamp(0.82 + fiberDelta * 1.4, 0.45, 1.15);
-            const bevelAlpha = clamp(
+            bevelAlpha = clamp(
               0.38 * (0.35 + 0.65 * shadowNorm) * nwAlign * organicMod,
               0,
               0.52,
@@ -1627,15 +1699,36 @@ function renderLandPapercutTileImageData(
         }
       }
 
-      const outIdx = (py * TILE_SIZE + px) * 4;
-      outPixels[outIdx] = clamp(Math.round(r), 0, 255);
-      outPixels[outIdx + 1] = clamp(Math.round(g), 0, 255);
-      outPixels[outIdx + 2] = clamp(Math.round(bl), 0, 255);
+      const pixelIdx = py * TILE_SIZE + px;
+      const outIdx = pixelIdx * 4;
+      const rgbIdx = pixelIdx * 3;
+      const rr = clamp(Math.round(r), 0, 255);
+      const gg = clamp(Math.round(g), 0, 255);
+      const bb = clamp(Math.round(bl), 0, 255);
+      outPixels[outIdx] = rr;
+      outPixels[outIdx + 1] = gg;
+      outPixels[outIdx + 2] = bb;
       outPixels[outIdx + 3] = 255;
+
+      surfaceRgb[rgbIdx] = rr;
+      surfaceRgb[rgbIdx + 1] = gg;
+      surfaceRgb[rgbIdx + 2] = bb;
+      surfaceShadow[pixelIdx] = clamp(Math.round(totalShadowAlpha * 255), 0, 255);
+      surfaceBevel[pixelIdx] = clamp(Math.round(bevelAlpha * 255), 0, 255);
+      surfaceCutEdge[pixelIdx] = clamp(Math.round(cutEdgeFactor * 255), 0, 255);
     }
   }
 
-  return new ImageData(outPixels, TILE_SIZE, TILE_SIZE);
+  return {
+    imageData: new ImageData(outPixels, TILE_SIZE, TILE_SIZE),
+    surface: {
+      size: TILE_SIZE,
+      rgb: surfaceRgb,
+      shadowAlpha: surfaceShadow,
+      bevelAlpha: surfaceBevel,
+      cutEdge: surfaceCutEdge,
+    },
+  };
 }
 
 /**
@@ -1805,10 +1898,20 @@ function renderBathyPapercutTileImageData(
   const getFallbackBandColor = (b: number): [number, number, number] =>
     b >= firstCutoutBand ? getWaterBandColor(firstCutoutBand) : fallbackInnerColor;
 
+  const landMask = new Float32Array(totalPixels);
+  for (let i = 0; i < totalPixels; i += 1) {
+    if (bandIdx[i] >= 0) {
+      landMask[i] = 1;
+    } else if (pixelKind[i] === 2 && vecWaterAlpha) {
+      landMask[i] = clamp(1 - vecWaterAlpha[i] / 255, 0, 1);
+    }
+  }
+
   const shadowNorm = clamp(shadowDepth / 100, 0, 1);
   const contactReach = 0.65 + 0.65 * shadowNorm;
+  const coastContactReach = 0.78 + 0.72 * shadowNorm;
   const grainNorm = clamp(paperGrain / 100, 0, 1);
-  const softShadow = computeSoftShadowField(bandIdx, shadowNorm);
+  const softShadow = computeSoftShadowField(bandIdx, shadowNorm, 1.42);
 
   const outPixels = new Uint8ClampedArray(TILE_SIZE * TILE_SIZE * 4);
   const texW = paperTexture?.width ?? 0;
@@ -1827,6 +1930,49 @@ function renderBathyPapercutTileImageData(
     return top + (bot - top) * ty;
   };
 
+  const sampleBilinearLandMask = (fx: number, fy: number): number => {
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const tx = fx - x0;
+    const ty = fy - y0;
+    const r0 = y0 * PADDED_SIZE + x0;
+    const r1 = r0 + PADDED_SIZE;
+    const top = landMask[r0] + (landMask[r0 + 1] - landMask[r0]) * tx;
+    const bot = landMask[r1] + (landMask[r1 + 1] - landMask[r1]) * tx;
+    return top + (bot - top) * ty;
+  };
+
+  const sampleCoastContact = (gx: number, gy: number): number => {
+    let acc = 0;
+    for (let k = 0; k < CONTACT_SHADOW_TAPS.length; k += 1) {
+      const tap = CONTACT_SHADOW_TAPS[k];
+      const cov = sampleBilinearLandMask(
+        gx - tap[0] * coastContactReach,
+        gy - tap[1] * coastContactReach,
+      );
+      if (cov > 0.001) {
+        acc += tap[2] * cov;
+      }
+    }
+    return Math.min(1, acc);
+  };
+
+  const computeNearCoast = (idx: number): number => {
+    const adjOrtho = Math.max(
+      landMask[idx - 1],
+      landMask[idx + 1],
+      landMask[idx - PADDED_SIZE],
+      landMask[idx + PADDED_SIZE],
+    );
+    const adjDiag = Math.max(
+      landMask[idx - PADDED_SIZE - 1],
+      landMask[idx - PADDED_SIZE + 1],
+      landMask[idx + PADDED_SIZE - 1],
+      landMask[idx + PADDED_SIZE + 1],
+    );
+    return Math.max(adjOrtho, adjDiag * 0.72);
+  };
+
   for (let py = 0; py < TILE_SIZE; py += 1) {
     const gy = py + PAD;
     const row = gy * PADDED_SIZE;
@@ -1838,9 +1984,100 @@ function renderBathyPapercutTileImageData(
       const outIdx = (py * TILE_SIZE + px) * 4;
 
       const b = bandIdx[idx];
-      // Dry land stays completely transparent so land / papercut-elevation /
-      // satellite / roads show cleanly underneath.
+      // Dry land stays transparent everywhere except the 1px coastline rim,
+      // where we render a sunlit cardstock bevel (NW-facing shores) or crisp
+      // cut-edge lip (SE-facing shores) so land cleanly separates from shallow water.
       if (b >= 0) {
+        if (shadowNorm > 0.005) {
+          const tl = landMask[idx - PADDED_SIZE - 1];
+          const tc = landMask[idx - PADDED_SIZE];
+          const tr = landMask[idx - PADDED_SIZE + 1];
+          const ml = landMask[idx - 1];
+          const mr = landMask[idx + 1];
+          const blm = landMask[idx + PADDED_SIZE - 1];
+          const bc = landMask[idx + PADDED_SIZE];
+          const br = landMask[idx + PADDED_SIZE + 1];
+
+          const minOrtho = Math.min(tc, ml, mr, bc);
+          const minDiag = Math.min(tl, tr, blm, br);
+          const waterNeighborStrength = clamp(
+            Math.max(1 - minOrtho, (1 - minDiag) * 0.72),
+            0,
+            1,
+          );
+
+          if (waterNeighborStrength > 0.02) {
+            // Sobel gradient points toward land; negate for outward shore normal toward water.
+            const gxL = tr + 2 * mr + br - (tl + 2 * ml + blm);
+            const gyL = blm + 2 * bc + br - (tl + 2 * tc + tr);
+            const nLen = Math.hypot(gxL, gyL);
+            if (nLen > 1e-4) {
+              const outNx = -gxL / nLen;
+              const outNy = -gyL / nLen;
+              // Light arrives from NW (-0.707, -0.707); positive dot = sunlit cut edge.
+              const sunDot = -(outNx + outNy) * 0.70710678;
+
+              let rimFiber = 0;
+              if (texDelta && grainNorm > 0.005) {
+                const worldX = tileX * TILE_SIZE + px;
+                const u = (((worldX + 53) % texW) + texW) % texW;
+                const v = (((worldY + 97) % texH) + texH) % texH;
+                rimFiber = texDelta[v * texW + u];
+              }
+              const organicMod = clamp(0.84 + rimFiber * 1.25, 0.55, 1.15);
+
+              if (sunDot > 0.05) {
+                const bevelStrength = Math.pow(
+                  clamp((sunDot - 0.05) / 0.95, 0, 1),
+                  0.65,
+                );
+                const bevelAlpha = clamp(
+                  0.56 *
+                    bevelStrength *
+                    (0.35 + 0.65 * shadowNorm) *
+                    organicMod *
+                    waterNeighborStrength,
+                  0,
+                  0.64,
+                );
+                outPixels[outIdx] = 255;
+                outPixels[outIdx + 1] = 255;
+                outPixels[outIdx + 2] = 255;
+                outPixels[outIdx + 3] = clamp(
+                  Math.round(bevelAlpha * 255),
+                  0,
+                  255,
+                );
+                continue;
+              }
+              if (sunDot < -0.05) {
+                const lipStrength = Math.pow(
+                  clamp((-sunDot - 0.05) / 0.95, 0, 1),
+                  0.7,
+                );
+                const lipAlpha = clamp(
+                  0.28 *
+                    lipStrength *
+                    shadowNorm *
+                    organicMod *
+                    waterNeighborStrength,
+                  0,
+                  0.3,
+                );
+                outPixels[outIdx] = 10;
+                outPixels[outIdx + 1] = 20;
+                outPixels[outIdx + 2] = 30;
+                outPixels[outIdx + 3] = clamp(
+                  Math.round(lipAlpha * 255),
+                  0,
+                  255,
+                );
+                continue;
+              }
+            }
+          }
+        }
+
         outPixels[outIdx] = 0;
         outPixels[outIdx + 1] = 0;
         outPixels[outIdx + 2] = 0;
@@ -1885,13 +2122,17 @@ function renderBathyPapercutTileImageData(
         }
         contact = Math.min(1, contact);
 
+        const coastContact = sampleCoastContact(gx, gy);
+        const nearCoast = computeNearCoast(idx);
         const penumbra = softShadow[idx];
-        const contactAlpha = contact * 0.42 * shadowNorm;
-        const penumbraAlpha = penumbra * 0.34 * shadowNorm;
+        const contactAlpha =
+          Math.max(contact * 0.42, coastContact * 0.62) * shadowNorm;
+        const creaseAlpha = nearCoast * 0.22 * shadowNorm;
+        const penumbraAlpha = penumbra * 0.38 * shadowNorm;
         const totalShadowAlpha = clamp(
-          1 - (1 - contactAlpha) * (1 - penumbraAlpha),
+          1 - (1 - contactAlpha) * (1 - penumbraAlpha) * (1 - creaseAlpha),
           0,
-          0.72,
+          0.82,
         );
 
         const nwDeeper =
@@ -1997,14 +2238,19 @@ function renderBathyPapercutTileImageData(
         }
         contact = Math.min(1, contact);
 
-        // 2. Wide feathered drop shadow cast from shallower layers & coastline
+        // 2. Coastline overhang contact shadow + 360-degree paper-tuck crease +
+        // wide feathered drop shadow cast from shallower layers & coastline.
+        const coastContact = sampleCoastContact(gx, gy);
+        const nearCoast = computeNearCoast(idx);
         const penumbra = softShadow[idx];
-        const contactAlpha = contact * 0.44 * shadowNorm;
-        const penumbraAlpha = penumbra * 0.36 * shadowNorm;
+        const contactAlpha =
+          Math.max(contact * 0.44, coastContact * 0.64) * shadowNorm;
+        const creaseAlpha = nearCoast * 0.24 * shadowNorm;
+        const penumbraAlpha = penumbra * 0.38 * shadowNorm;
         const totalShadowAlpha = clamp(
-          1 - (1 - contactAlpha) * (1 - penumbraAlpha),
+          1 - (1 - contactAlpha) * (1 - penumbraAlpha) * (1 - creaseAlpha),
           0,
-          0.76,
+          0.84,
         );
 
         const shade = 1 - totalShadowAlpha;
@@ -2115,7 +2361,7 @@ function ensurePapercutProtocols(): void {
         .filter(Boolean)
         .map((hex) => parseHexTriplet(`#${hex.replace(/^#/, "")}`));
 
-      const imageData = renderLandPapercutTileImageData(
+      const { imageData, surface } = renderLandPapercutTileImageData(
         z,
         x,
         y,
@@ -2127,6 +2373,13 @@ function ensurePapercutProtocols(): void {
         paperGrain,
         rampRgb,
         paperTexture,
+      );
+
+      lruSet(
+        landSurfaceSampleCache,
+        cacheKey,
+        surface,
+        LAND_SURFACE_CACHE_LIMIT,
       );
 
       if (abortController.signal.aborted) {
@@ -2268,5 +2521,98 @@ export function getPapercutBathyTileUrl(options: {
     safeMinDepth > 0.05,
   ).map((hex) => hex.replace(/^#/, ""));
 
-  return `${PAPERCUT_BATHY_PROTOCOL_ID}://{z}/{x}/{y}?steps=${safeSteps}&smooth=${safeSmoothing}&shadow=${safeShadow}&grain=${safeGrain}&mindepth=${safeMinDepth}&maxdepth=${safeMaxDepth}&ramp=${rampHexes.join(",")}`;
+  return `${PAPERCUT_BATHY_PROTOCOL_ID}://{z}/{x}/{y}?steps=${safeSteps}&smooth=${safeSmoothing}&shadow=${safeShadow}&grain=${safeGrain}&mindepth=${safeMinDepth}&maxdepth=${safeMaxDepth}&v=${bathySourceVersion}&ramp=${rampHexes.join(",")}`;
+}
+
+/**
+ * Returns the exact rendered Paper Cut cardstock color, elevation drop-shadow,
+ * NW sunlit rim, and step cut-edge mask for any tile coordinate (automatically
+ * mapping overzoomed tiles z > PAPERCUT_MAX_ZOOM into their parent z14 tile).
+ */
+export async function getOrRenderPapercutLandSurface(options: {
+  z: number;
+  x: number;
+  y: number;
+  steps: number;
+  smoothing: number;
+  shadowDepth: number;
+  paperGrain: number;
+  exaggeration: number;
+  rampParam: string;
+  abortController: AbortController;
+}): Promise<{
+  surface: PapercutLandSurfaceSample;
+  subScale: number;
+  subOffsetX: number;
+  subOffsetY: number;
+} | null> {
+  const srcZ = Math.min(options.z, PAPERCUT_MAX_ZOOM);
+  const shift = Math.max(0, options.z - srcZ);
+  const srcX = options.x >> shift;
+  const srcY = options.y >> shift;
+  const subScale = 1 << shift;
+  const subOffsetX = ((options.x - (srcX << shift)) * TILE_SIZE) / subScale;
+  const subOffsetY = ((options.y - (srcY << shift)) * TILE_SIZE) / subScale;
+
+  const steps = normalizePapercutSteps(options.steps);
+  const smoothing = normalizePapercutSmoothing(options.smoothing);
+  const shadowDepth = normalizePapercutShadowDepth(options.shadowDepth);
+  const paperGrain = normalizePapercutPaperGrain(options.paperGrain);
+  const exag = normalizeTerrainExaggeration(options.exaggeration);
+  const rampParam =
+    options.rampParam || "c7bfae,d8d1c2,e7e1d4,f4f0e6,fffdf8";
+
+  const cacheKey = `land|${srcZ}/${srcX}/${srcY}|${steps}|${smoothing}|${shadowDepth}|${paperGrain}|${exag}|${rampParam}`;
+  const cached = lruGet(landSurfaceSampleCache, cacheKey);
+  if (cached) {
+    return { surface: cached, subScale, subOffsetX, subOffsetY };
+  }
+
+  let pending = inFlightLandSurface.get(cacheKey);
+  if (!pending) {
+    pending = (async () => {
+      try {
+        const localAbort = new AbortController();
+        const [paddedElev, paperTexture] = await Promise.all([
+          buildPaddedNativeGrid(srcZ, srcX, srcY, localAbort),
+          paperGrain > 0 ? loadPaperGrainTexture() : Promise.resolve(null),
+        ]);
+        const rampRgb = rampParam
+          .split(",")
+          .filter(Boolean)
+          .map((hex) => parseHexTriplet(`#${hex.replace(/^#/, "")}`));
+        const { surface } = renderLandPapercutTileImageData(
+          srcZ,
+          srcX,
+          srcY,
+          paddedElev,
+          exag,
+          steps,
+          smoothing,
+          shadowDepth,
+          paperGrain,
+          rampRgb,
+          paperTexture,
+        );
+        lruSet(
+          landSurfaceSampleCache,
+          cacheKey,
+          surface,
+          LAND_SURFACE_CACHE_LIMIT,
+        );
+        return surface;
+      } catch {
+        return null;
+      }
+    })().finally(() => {
+      inFlightLandSurface.delete(cacheKey);
+    });
+    inFlightLandSurface.set(cacheKey, pending);
+  }
+
+  const surface = await pending;
+  if (!surface || options.abortController.signal.aborted) {
+    return null;
+  }
+  return { surface, subScale, subOffsetX, subOffsetY };
 }

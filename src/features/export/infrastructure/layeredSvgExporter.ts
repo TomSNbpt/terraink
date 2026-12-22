@@ -41,6 +41,7 @@ import type {
   ElevationProfileConfig,
   ElevationProfileData,
 } from "@/features/poster/domain/elevationProfile";
+import type { ArtisticRenderingConfig } from "@/features/map/domain/artisticRendering";
 
 interface LayeredSvgOptions {
   map: MaplibreMap;
@@ -72,6 +73,7 @@ interface LayeredSvgOptions {
   markers: MarkerItem[];
   markerIcons: MarkerIconDefinition[];
   routes?: Route[];
+  artisticRendering?: ArtisticRenderingConfig;
   trimRect?: TrimRect;
   bleedOptions?: ExportBleedRenderOptions;
 }

@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "./index.ts";
 import {
   catalogMeta,
+  dataSources,
   gpxRoutes,
   layouts,
   products,
@@ -17,6 +18,7 @@ const __dirname = path.dirname(__filename);
 const SEED_CONFIG_PATH = path.resolve(__dirname, "../data/config.json");
 const SEED_GPX_DIR = path.resolve(__dirname, "../data/gpx");
 const SEED_META_KEY = "seeded_v1";
+const DATA_SOURCES_SEED_META_KEY = "data_sources_seeded_v1";
 const SETTINGS_META_KEY = "app_settings";
 
 export class LockedEntityError extends Error {
@@ -133,8 +135,125 @@ export async function ensureCatalogSeeded(): Promise<void> {
   return seedPromise;
 }
 
+const DEFAULT_DATA_SOURCES: Array<typeof dataSources.$inferInsert> = [
+  {
+    id: "nh-granit-lakes",
+    name: "NH GRANIT Lake Bathymetry",
+    category: "bathymetry",
+    providerType: "arcgis_polygons",
+    endpointUrl:
+      "https://nhgeodata.unh.edu/nhgeodata/rest/services/EDP/Bathymetry_Lakes/MapServer/1",
+    regionLabel: "New Hampshire, USA",
+    bboxWest: -72.6,
+    bboxSouth: 42.68,
+    bboxEast: -70.58,
+    bboxNorth: 45.32,
+    depthUnit: "feet",
+    minField: "DEPTHMIN",
+    maxField: "DEPTHMAX",
+    priority: 100,
+    enabled: true,
+    isBuiltin: true,
+    notes:
+      "NHDES & NH Fish and Game lake depth contour polygons (Layer 1). Auto-merged over NOAA for NH lakes; Layer 0 provides polyline contours.",
+    isLocked: false,
+  },
+  {
+    id: "noaa-global-bathymetry",
+    name: "NOAA NCEI Global Mosaic",
+    category: "bathymetry",
+    providerType: "arcgis_image",
+    endpointUrl:
+      "https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_global_mosaic/ImageServer",
+    regionLabel: "Global Oceans & Great Lakes",
+    bboxWest: -180,
+    bboxSouth: -85,
+    bboxEast: 180,
+    bboxNorth: 85,
+    depthUnit: "meters",
+    minField: "",
+    maxField: "",
+    priority: 10,
+    enabled: true,
+    isBuiltin: true,
+    notes:
+      "Default global ocean, US coastal, and Great Lakes topobathymetric DEM mosaic (fallback: Mapzen Terrarium).",
+    isLocked: false,
+  },
+  {
+    id: "aws-terrarium-elevation",
+    name: "AWS / Mapzen Terrarium DEM",
+    category: "elevation",
+    providerType: "xyz_terrarium",
+    endpointUrl:
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+    regionLabel: "Global Land",
+    bboxWest: -180,
+    bboxSouth: -85,
+    bboxEast: 180,
+    bboxNorth: 85,
+    depthUnit: "meters",
+    minField: "",
+    maxField: "",
+    priority: 10,
+    enabled: true,
+    isBuiltin: true,
+    notes:
+      "Default global land elevation DEM used by Paper Cut Elevation, 3D terrain, hillshade, and contours.",
+    isLocked: false,
+  },
+  {
+    id: "usgs-inland-bathymetry",
+    name: "USGS Inland Bathymetry (National Map)",
+    category: "bathymetry",
+    providerType: "reference",
+    endpointUrl:
+      "https://partnerships.nationalmap.gov/arcgis/rest/services/USGS_Inland_Bathymetry/MapServer",
+    regionLabel: "United States (Inventory)",
+    bboxWest: -125,
+    bboxSouth: 24,
+    bboxEast: -66,
+    bboxNorth: 50,
+    depthUnit: "meters",
+    minField: "",
+    maxField: "",
+    priority: 20,
+    enabled: false,
+    isBuiltin: true,
+    notes:
+      "National inventory reference service for US inland lake bathymetry surveys.",
+    isLocked: false,
+  },
+];
+
+async function ensureDefaultDataSourcesSeeded(): Promise<void> {
+  const existing = await db
+    .select()
+    .from(catalogMeta)
+    .where(eq(catalogMeta.key, DATA_SOURCES_SEED_META_KEY));
+  if (existing.length > 0) {
+    return;
+  }
+  await db
+    .insert(dataSources)
+    .values(DEFAULT_DATA_SOURCES)
+    .onConflictDoNothing();
+  await db
+    .insert(catalogMeta)
+    .values({
+      key: DATA_SOURCES_SEED_META_KEY,
+      value: {
+        seededAt: new Date().toISOString(),
+        count: DEFAULT_DATA_SOURCES.length,
+      },
+    })
+    .onConflictDoNothing();
+}
+
 async function runOneTimeSeed(): Promise<void> {
   try {
+    await ensureDefaultDataSourcesSeeded();
+
     const existingMeta = await db
       .select()
       .from(catalogMeta)
@@ -313,6 +432,7 @@ export async function getBootstrapCatalog() {
       gpxRows,
       markerRows,
       productRows,
+      dataSourceRows,
       settingsRows,
     ] = await Promise.all([
       db.select().from(themes).orderBy(asc(themes.sortOrder), asc(themes.name)),
@@ -343,6 +463,10 @@ export async function getBootstrapCatalog() {
         .orderBy(asc(products.sortOrder), asc(products.name)),
       db
         .select()
+        .from(dataSources)
+        .orderBy(desc(dataSources.priority), asc(dataSources.name)),
+      db
+        .select()
         .from(catalogMeta)
         .where(eq(catalogMeta.key, SETTINGS_META_KEY)),
     ]);
@@ -358,6 +482,7 @@ export async function getBootstrapCatalog() {
       gpxRoutes: gpxRows,
       uploadedMarkers: markerRows,
       products: productRows,
+      dataSources: dataSourceRows,
       settings: {
         bleedInches:
           typeof settingsValue.bleedInches === "number"
@@ -1471,3 +1596,377 @@ export async function bulkProductsAction(
     throw new Error("Bulk product update failed.");
   }
 }
+
+/* ────────────────── Data Sources ────────────────── */
+
+export type DataSourceCategory = "bathymetry" | "elevation";
+export type DataSourceProviderType =
+  | "arcgis_polygons"
+  | "arcgis_image"
+  | "xyz_terrarium"
+  | "reference";
+export type DataSourceDepthUnit = "feet" | "meters";
+
+const VALID_CATEGORIES = new Set<string>(["bathymetry", "elevation"]);
+const VALID_PROVIDER_TYPES = new Set<string>([
+  "arcgis_polygons",
+  "arcgis_image",
+  "xyz_terrarium",
+  "reference",
+]);
+const VALID_DEPTH_UNITS = new Set<string>(["feet", "meters"]);
+
+export function validatePublicHttpsEndpointUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 1024) {
+    throw new ValidationEntityError("A valid HTTPS endpoint URL is required.");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed.replace(/\{[zxy]\}/gi, "0"));
+  } catch {
+    throw new ValidationEntityError("Endpoint URL is malformed.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new ValidationEntityError("Endpoint URL must use https://.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    !host.includes(".") ||
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".localhost") ||
+    /^(\d{1,3}\.){3}\d{1,3}$/.test(host) ||
+    host.includes(":")
+  ) {
+    throw new ValidationEntityError(
+      "Endpoint URL must point to a public HTTPS domain.",
+    );
+  }
+  return trimmed;
+}
+
+function sanitizeFieldIdentifier(raw: unknown): string {
+  const str = typeof raw === "string" ? raw.trim() : "";
+  if (!str) return "";
+  if (!/^[A-Za-z0-9_]{1,64}$/.test(str)) {
+    throw new ValidationEntityError(
+      "Attribute field names may only contain letters, numbers, and underscores.",
+    );
+  }
+  return str;
+}
+
+function clampCoord(value: unknown, min: number, max: number, fallback: number): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, num));
+}
+
+export async function listEnabledDataSources(category?: DataSourceCategory) {
+  await ensureCatalogSeeded();
+  try {
+    const rows = await db
+      .select()
+      .from(dataSources)
+      .orderBy(desc(dataSources.priority), asc(dataSources.name));
+    return rows.filter(
+      (row) => row.enabled && (!category || row.category === category),
+    );
+  } catch (error) {
+    console.error("[db/dataSources] listEnabledDataSources failed:", error);
+    return [];
+  }
+}
+
+export async function createDataSource(input: {
+  id: string;
+  name: string;
+  category?: string;
+  providerType?: string;
+  endpointUrl: string;
+  regionLabel?: string;
+  bboxWest?: number;
+  bboxSouth?: number;
+  bboxEast?: number;
+  bboxNorth?: number;
+  depthUnit?: string;
+  minField?: string;
+  maxField?: string;
+  priority?: number;
+  enabled?: boolean;
+  notes?: string;
+  isLocked?: boolean;
+}) {
+  await ensureCatalogSeeded();
+  const id = input.id.trim().slice(0, 120);
+  const name = input.name.trim().slice(0, 160);
+  if (!id || !name) {
+    throw new ValidationEntityError("Data source requires id and name.");
+  }
+  const endpointUrl = validatePublicHttpsEndpointUrl(input.endpointUrl);
+  const category = VALID_CATEGORIES.has(input.category ?? "")
+    ? (input.category as DataSourceCategory)
+    : "bathymetry";
+  const providerType = VALID_PROVIDER_TYPES.has(input.providerType ?? "")
+    ? (input.providerType as DataSourceProviderType)
+    : "arcgis_polygons";
+  const depthUnit = VALID_DEPTH_UNITS.has(input.depthUnit ?? "")
+    ? (input.depthUnit as DataSourceDepthUnit)
+    : "feet";
+  const bboxWest = clampCoord(input.bboxWest, -180, 180, -180);
+  const bboxEast = clampCoord(input.bboxEast, -180, 180, 180);
+  const bboxSouth = clampCoord(input.bboxSouth, -85, 85, -85);
+  const bboxNorth = clampCoord(input.bboxNorth, -85, 85, 85);
+  const minField = sanitizeFieldIdentifier(input.minField ?? "");
+  const maxField = sanitizeFieldIdentifier(input.maxField ?? "");
+  const priority = Math.round(clampCoord(input.priority, 0, 1000, 100));
+  const regionLabel = (input.regionLabel ?? "").trim().slice(0, 160);
+  const notes = (input.notes ?? "").trim().slice(0, 1000);
+
+  try {
+    const rows = await db
+      .insert(dataSources)
+      .values({
+        id,
+        name,
+        category,
+        providerType,
+        endpointUrl,
+        regionLabel,
+        bboxWest: Math.min(bboxWest, bboxEast),
+        bboxSouth: Math.min(bboxSouth, bboxNorth),
+        bboxEast: Math.max(bboxWest, bboxEast),
+        bboxNorth: Math.max(bboxSouth, bboxNorth),
+        depthUnit,
+        minField,
+        maxField,
+        priority,
+        enabled: input.enabled !== false,
+        isBuiltin: false,
+        notes,
+        isLocked: Boolean(input.isLocked),
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: dataSources.id,
+        set: {
+          name,
+          category,
+          providerType,
+          endpointUrl,
+          regionLabel,
+          bboxWest: Math.min(bboxWest, bboxEast),
+          bboxSouth: Math.min(bboxSouth, bboxNorth),
+          bboxEast: Math.max(bboxWest, bboxEast),
+          bboxNorth: Math.max(bboxSouth, bboxNorth),
+          depthUnit,
+          minField,
+          maxField,
+          priority,
+          enabled: input.enabled !== false,
+          notes,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return rows[0]!;
+  } catch (error) {
+    if (error instanceof ValidationEntityError) throw error;
+    console.error("[db/dataSources] createDataSource failed:", error);
+    throw new Error("Failed to save data source.");
+  }
+}
+
+export async function updateDataSource(
+  id: string,
+  changes: {
+    name?: string;
+    category?: string;
+    providerType?: string;
+    endpointUrl?: string;
+    regionLabel?: string;
+    bboxWest?: number;
+    bboxSouth?: number;
+    bboxEast?: number;
+    bboxNorth?: number;
+    depthUnit?: string;
+    minField?: string;
+    maxField?: string;
+    priority?: number;
+    enabled?: boolean;
+    notes?: string;
+    isLocked?: boolean;
+  },
+  confirmLocked = false,
+) {
+  await ensureCatalogSeeded();
+  try {
+    const existing = await db
+      .select()
+      .from(dataSources)
+      .where(eq(dataSources.id, id));
+    const current = existing[0];
+    if (!current) throw new NotFoundEntityError("Data source not found.");
+    if (current.isLocked && !confirmLocked) {
+      throw new LockedEntityError(
+        `"${current.name}" is locked. Confirm to apply changes.`,
+        [id],
+      );
+    }
+
+    const nextWest =
+      changes.bboxWest !== undefined
+        ? clampCoord(changes.bboxWest, -180, 180, current.bboxWest)
+        : current.bboxWest;
+    const nextEast =
+      changes.bboxEast !== undefined
+        ? clampCoord(changes.bboxEast, -180, 180, current.bboxEast)
+        : current.bboxEast;
+    const nextSouth =
+      changes.bboxSouth !== undefined
+        ? clampCoord(changes.bboxSouth, -85, 85, current.bboxSouth)
+        : current.bboxSouth;
+    const nextNorth =
+      changes.bboxNorth !== undefined
+        ? clampCoord(changes.bboxNorth, -85, 85, current.bboxNorth)
+        : current.bboxNorth;
+
+    const rows = await db
+      .update(dataSources)
+      .set({
+        ...(typeof changes.name === "string" && changes.name.trim()
+          ? { name: changes.name.trim().slice(0, 160) }
+          : {}),
+        ...(typeof changes.category === "string" &&
+        VALID_CATEGORIES.has(changes.category)
+          ? { category: changes.category }
+          : {}),
+        ...(typeof changes.providerType === "string" &&
+        VALID_PROVIDER_TYPES.has(changes.providerType)
+          ? { providerType: changes.providerType }
+          : {}),
+        ...(typeof changes.endpointUrl === "string"
+          ? { endpointUrl: validatePublicHttpsEndpointUrl(changes.endpointUrl) }
+          : {}),
+        ...(typeof changes.regionLabel === "string"
+          ? { regionLabel: changes.regionLabel.trim().slice(0, 160) }
+          : {}),
+        bboxWest: Math.min(nextWest, nextEast),
+        bboxEast: Math.max(nextWest, nextEast),
+        bboxSouth: Math.min(nextSouth, nextNorth),
+        bboxNorth: Math.max(nextSouth, nextNorth),
+        ...(typeof changes.depthUnit === "string" &&
+        VALID_DEPTH_UNITS.has(changes.depthUnit)
+          ? { depthUnit: changes.depthUnit }
+          : {}),
+        ...(changes.minField !== undefined
+          ? { minField: sanitizeFieldIdentifier(changes.minField) }
+          : {}),
+        ...(changes.maxField !== undefined
+          ? { maxField: sanitizeFieldIdentifier(changes.maxField) }
+          : {}),
+        ...(changes.priority !== undefined
+          ? {
+              priority: Math.round(
+                clampCoord(changes.priority, 0, 1000, current.priority),
+              ),
+            }
+          : {}),
+        ...(typeof changes.enabled === "boolean"
+          ? { enabled: changes.enabled }
+          : {}),
+        ...(typeof changes.notes === "string"
+          ? { notes: changes.notes.trim().slice(0, 1000) }
+          : {}),
+        ...(typeof changes.isLocked === "boolean"
+          ? { isLocked: changes.isLocked }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(dataSources.id, id))
+      .returning();
+    return rows[0]!;
+  } catch (error) {
+    if (
+      error instanceof LockedEntityError ||
+      error instanceof NotFoundEntityError ||
+      error instanceof ValidationEntityError
+    ) {
+      throw error;
+    }
+    console.error("[db/dataSources] updateDataSource failed:", error);
+    throw new Error("Failed to update data source.");
+  }
+}
+
+export async function deleteDataSource(id: string, confirmLocked = false) {
+  await ensureCatalogSeeded();
+  try {
+    const existing = await db
+      .select()
+      .from(dataSources)
+      .where(eq(dataSources.id, id));
+    const current = existing[0];
+    if (!current) throw new NotFoundEntityError("Data source not found.");
+    if (current.isLocked && !confirmLocked) {
+      throw new LockedEntityError(
+        `"${current.name}" is locked. Confirm before deleting.`,
+        [id],
+      );
+    }
+    await db.delete(dataSources).where(eq(dataSources.id, id));
+    return { deletedId: id };
+  } catch (error) {
+    if (
+      error instanceof LockedEntityError ||
+      error instanceof NotFoundEntityError
+    ) {
+      throw error;
+    }
+    console.error("[db/dataSources] deleteDataSource failed:", error);
+    throw new Error("Failed to delete data source.");
+  }
+}
+
+export async function bulkDataSourcesAction(
+  action: "delete" | "lock" | "unlock",
+  ids: string[],
+  confirmLocked = false,
+) {
+  await ensureCatalogSeeded();
+  if (ids.length === 0) return { affected: 0 };
+  try {
+    const rows = await db
+      .select()
+      .from(dataSources)
+      .where(inArray(dataSources.id, ids));
+    const lockedRows = rows.filter((r) => r.isLocked);
+    if (
+      (action === "delete" || action === "unlock") &&
+      lockedRows.length > 0 &&
+      !confirmLocked
+    ) {
+      throw new LockedEntityError(
+        `${lockedRows.length} selected data source(s) are locked. Confirm to proceed.`,
+        lockedRows.map((r) => r.id),
+      );
+    }
+    if (action === "delete") {
+      await db.delete(dataSources).where(inArray(dataSources.id, ids));
+    } else {
+      await db
+        .update(dataSources)
+        .set({ isLocked: action === "lock", updatedAt: new Date() })
+        .where(inArray(dataSources.id, ids));
+    }
+    return { affected: rows.length };
+  } catch (error) {
+    if (error instanceof LockedEntityError) throw error;
+    console.error("[db/dataSources] bulkDataSourcesAction failed:", error);
+    throw new Error("Bulk data source update failed.");
+  }
+}
+

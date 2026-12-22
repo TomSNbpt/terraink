@@ -6,7 +6,39 @@ export type DbEntityKind =
   | "themes"
   | "layouts"
   | "gpxRoutes"
-  | "markers";
+  | "markers"
+  | "dataSources";
+
+export type DbDataSourceCategory = "bathymetry" | "elevation";
+export type DbDataSourceProviderType =
+  | "arcgis_polygons"
+  | "arcgis_image"
+  | "xyz_terrarium"
+  | "reference";
+export type DbDataSourceDepthUnit = "feet" | "meters";
+
+export interface DbDataSourceRecord {
+  id: string;
+  name: string;
+  category: DbDataSourceCategory;
+  providerType: DbDataSourceProviderType;
+  endpointUrl: string;
+  regionLabel: string;
+  bboxWest: number;
+  bboxSouth: number;
+  bboxEast: number;
+  bboxNorth: number;
+  depthUnit: DbDataSourceDepthUnit;
+  minField: string;
+  maxField: string;
+  priority: number;
+  enabled: boolean;
+  isBuiltin: boolean;
+  notes: string;
+  isLocked: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface DbThemeRecord {
   id: string;
@@ -78,5 +110,6 @@ export interface DbBootstrapPayload {
   gpxRoutes: DbGpxRouteRecord[];
   uploadedMarkers: DbUploadedMarkerRecord[];
   products: DbProductRecord[];
+  dataSources: DbDataSourceRecord[];
   settings: DbSettingsRecord;
 }

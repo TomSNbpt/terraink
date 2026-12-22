@@ -43,6 +43,7 @@ import type { PosterForm } from "@/features/poster/application/posterReducer";
 import { COLOR_ADJUST_DEFAULTS } from "@/features/poster/application/colorAdjustFields";
 import type { ElevationProfileConfig } from "@/features/poster/domain/elevationProfile";
 import MapDimensionFields from "./MapDimensionFields";
+import RenderingSection from "./RenderingSection";
 import TerrainSection from "./TerrainSection";
 
 interface MapSettingsSectionProps {
@@ -752,6 +753,18 @@ export default function MapSettingsSection({
                   })}
                 </div>
               </div>
+
+              <RenderingSection
+                config={form.artisticRendering}
+                includePapercut={form.includePapercut}
+                includeWatercolor={form.includeWatercolor}
+                onChange={(artisticRendering) =>
+                  dispatch({
+                    type: "SET_ARTISTIC_RENDERING",
+                    artisticRendering,
+                  })
+                }
+              />
 
               <TerrainSection
                 form={form}

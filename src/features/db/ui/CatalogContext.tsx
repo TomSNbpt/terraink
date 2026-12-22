@@ -17,7 +17,9 @@ import {
   registerRuntimeGpxFile,
   unregisterRuntimeGpxFile,
 } from "@/features/routes/infrastructure/gpxLibrary";
+import { bumpPapercutBathySourceVersion } from "@/features/map/infrastructure/papercutTerrain";
 import type {
+  DbDataSourceRecord,
   DbEntityKind,
   DbGpxRouteRecord,
   DbLayoutRecord,
@@ -28,11 +30,14 @@ import type {
 } from "../domain/types";
 import {
   DbApiError,
+  type DbDataSourceInput,
+  bulkDataSourcesInDbApi,
   bulkGpxInDbApi,
   bulkLayoutsInDbApi,
   bulkMarkersInDbApi,
   bulkProductsInDbApi,
   bulkThemesInDbApi,
+  deleteDataSourceInDbApi,
   deleteGpxInDbApi,
   deleteLayoutInDbApi,
   deleteMarkerInDbApi,
@@ -40,11 +45,13 @@ import {
   deleteThemeInDbApi,
   fetchBootstrapCatalog,
   fetchGpxXmlFromDb,
+  patchDataSourceInDb,
   patchGpxInDb,
   patchLayoutInDb,
   patchMarkerInDb,
   patchProductInDb,
   patchThemeInDb,
+  postDataSourceInDb,
   postGpxInDb,
   postLayoutInDb,
   postMarkerInDb,
@@ -63,6 +70,7 @@ interface CatalogContextValue {
   dbGpxRoutes: DbGpxRouteRecord[];
   dbMarkers: DbUploadedMarkerRecord[];
   dbProducts: DbProductRecord[];
+  dbDataSources: DbDataSourceRecord[];
   dbSettings: DbSettingsRecord;
   isItemLocked: (kind: DbEntityKind, id: string) => boolean;
   refreshCatalog: () => Promise<void>;
@@ -189,6 +197,24 @@ interface CatalogContextValue {
     ids: string[],
     confirmLocked?: boolean,
   ) => Promise<void>;
+  // Data Sources
+  saveDataSourceToDb: (
+    input: DbDataSourceInput,
+  ) => Promise<DbDataSourceRecord>;
+  updateDataSourceInDb: (
+    id: string,
+    changes: Partial<Omit<DbDataSourceInput, "id">>,
+    confirmLocked?: boolean,
+  ) => Promise<DbDataSourceRecord>;
+  deleteDataSourceFromDb: (
+    id: string,
+    confirmLocked?: boolean,
+  ) => Promise<void>;
+  bulkDataSourcesInDb: (
+    action: "delete" | "lock" | "unlock",
+    ids: string[],
+    confirmLocked?: boolean,
+  ) => Promise<void>;
   // Settings
   saveSettingsToDb: (patch: Partial<DbSettingsRecord>) => Promise<DbSettingsRecord>;
 }
@@ -208,6 +234,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const [dbGpxRoutes, setDbGpxRoutes] = useState<DbGpxRouteRecord[]>([]);
   const [dbMarkers, setDbMarkers] = useState<DbUploadedMarkerRecord[]>([]);
   const [dbProducts, setDbProducts] = useState<DbProductRecord[]>([]);
+  const [dbDataSources, setDbDataSources] = useState<DbDataSourceRecord[]>([]);
   const [dbSettings, setDbSettings] = useState<DbSettingsRecord>({
     bleedInches: 0.125,
     defaultLayoutId: "18x24",
@@ -236,6 +263,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       setDbGpxRoutes(data.gpxRoutes);
       setDbMarkers(data.uploadedMarkers);
       setDbProducts(data.products);
+      setDbDataSources(data.dataSources ?? []);
       setDbSettings(data.settings);
       applyRepositories(
         data.themes,
@@ -275,8 +303,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       ),
       markers: new Set(dbMarkers.filter((m) => m.isLocked).map((m) => m.id)),
       products: new Set(dbProducts.filter((p) => p.isLocked).map((p) => p.id)),
+      dataSources: new Set(
+        dbDataSources.filter((s) => s.isLocked).map((s) => s.id),
+      ),
     };
-  }, [dbThemes, dbLayouts, dbGpxRoutes, dbMarkers, dbProducts]);
+  }, [dbThemes, dbLayouts, dbGpxRoutes, dbMarkers, dbProducts, dbDataSources]);
 
   const isItemLocked = useCallback(
     (kind: DbEntityKind, id: string) => lockedSets[kind].has(id),
@@ -752,6 +783,86 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     [ensureToken],
   );
 
+  /* ─── Data Sources ─── */
+  const saveDataSourceToDb = useCallback(
+    async (input: DbDataSourceInput) => {
+      const token = await ensureToken();
+      const { dataSource } = await postDataSourceInDb(token, input);
+      bumpPapercutBathySourceVersion();
+      setDbDataSources((prev) => {
+        const idx = prev.findIndex((s) => s.id === dataSource.id);
+        const next =
+          idx >= 0
+            ? prev.map((s) => (s.id === dataSource.id ? dataSource : s))
+            : [...prev, dataSource];
+        return next.sort(
+          (a, b) => b.priority - a.priority || a.name.localeCompare(b.name),
+        );
+      });
+      setCatalogRevision((r) => r + 1);
+      return dataSource;
+    },
+    [ensureToken],
+  );
+
+  const updateDataSourceInDb = useCallback(
+    async (
+      id: string,
+      changes: Partial<Omit<DbDataSourceInput, "id">>,
+      confirmLocked = false,
+    ) => {
+      const token = await ensureToken();
+      const { dataSource } = await patchDataSourceInDb(token, id, {
+        ...changes,
+        confirmLocked,
+      });
+      bumpPapercutBathySourceVersion();
+      setDbDataSources((prev) =>
+        prev
+          .map((s) => (s.id === dataSource.id ? dataSource : s))
+          .sort(
+            (a, b) => b.priority - a.priority || a.name.localeCompare(b.name),
+          ),
+      );
+      setCatalogRevision((r) => r + 1);
+      return dataSource;
+    },
+    [ensureToken],
+  );
+
+  const deleteDataSourceFromDb = useCallback(
+    async (id: string, confirmLocked = false) => {
+      const token = await ensureToken();
+      await deleteDataSourceInDbApi(token, id, confirmLocked);
+      bumpPapercutBathySourceVersion();
+      setDbDataSources((prev) => prev.filter((s) => s.id !== id));
+      setCatalogRevision((r) => r + 1);
+    },
+    [ensureToken],
+  );
+
+  const bulkDataSourcesInDb = useCallback(
+    async (
+      action: "delete" | "lock" | "unlock",
+      ids: string[],
+      confirmLocked = false,
+    ) => {
+      const token = await ensureToken();
+      await bulkDataSourcesInDbApi(token, action, ids, confirmLocked);
+      bumpPapercutBathySourceVersion();
+      const idSet = new Set(ids);
+      setDbDataSources((prev) =>
+        action === "delete"
+          ? prev.filter((s) => !idSet.has(s.id))
+          : prev.map((s) =>
+              idSet.has(s.id) ? { ...s, isLocked: action === "lock" } : s,
+            ),
+      );
+      setCatalogRevision((r) => r + 1);
+    },
+    [ensureToken],
+  );
+
   /* ─── Settings ─── */
   const saveSettingsToDb = useCallback(
     async (patch: Partial<DbSettingsRecord>) => {
@@ -775,6 +886,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       dbGpxRoutes,
       dbMarkers,
       dbProducts,
+      dbDataSources,
       dbSettings,
       isItemLocked,
       refreshCatalog,
@@ -801,6 +913,10 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       updateProductInDb,
       deleteProductFromDb,
       bulkProductsInDb,
+      saveDataSourceToDb,
+      updateDataSourceInDb,
+      deleteDataSourceFromDb,
+      bulkDataSourcesInDb,
       saveSettingsToDb,
     }),
     [
@@ -813,6 +929,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       dbGpxRoutes,
       dbMarkers,
       dbProducts,
+      dbDataSources,
       dbSettings,
       isItemLocked,
       refreshCatalog,
@@ -839,6 +956,10 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       updateProductInDb,
       deleteProductFromDb,
       bulkProductsInDb,
+      saveDataSourceToDb,
+      updateDataSourceInDb,
+      deleteDataSourceFromDb,
+      bulkDataSourcesInDb,
       saveSettingsToDb,
     ],
   );

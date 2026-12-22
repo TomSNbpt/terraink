@@ -20,6 +20,10 @@ import {
   PAPERCUT_BATHY_SOURCE_ID,
   PAPERCUT_SOURCE_ID,
 } from "@/features/map/infrastructure/papercutTerrain";
+import {
+  WATERCOLOR_BATHY_SOURCE_ID,
+  WATERCOLOR_SOURCE_ID,
+} from "@/features/map/infrastructure/watercolorTerrain";
 import { ROUTE_3D_SOURCE_ID } from "@/features/routes/infrastructure/maplibre3dRoutes";
 
 const TERRAIN_SOURCE_IDS = new Set<string>([
@@ -29,6 +33,8 @@ const TERRAIN_SOURCE_IDS = new Set<string>([
   SATELLITE_SOURCE_ID,
   PAPERCUT_SOURCE_ID,
   PAPERCUT_BATHY_SOURCE_ID,
+  WATERCOLOR_SOURCE_ID,
+  WATERCOLOR_BATHY_SOURCE_ID,
   ROUTE_3D_SOURCE_ID,
 ]);
 

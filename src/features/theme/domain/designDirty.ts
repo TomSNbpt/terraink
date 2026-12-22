@@ -8,7 +8,20 @@ import type {
   SatelliteColorMode,
   SatelliteImagerySource,
 } from "@/features/map/infrastructure/satelliteImagery";
+import type {
+  PapercutBathyPalette,
+  PapercutPalette,
+} from "@/features/map/infrastructure/papercutTerrain";
+import type {
+  TerrainStyle,
+  WatercolorBrushStyle,
+} from "@/features/map/infrastructure/watercolorTerrain";
 import type { RoadPathStyle } from "@/features/map/infrastructure/maplibreStyle";
+import {
+  areArtisticRenderingConfigsEqual,
+  cloneArtisticRenderingConfig,
+  type ArtisticRenderingConfig,
+} from "@/features/map/domain/artisticRendering";
 import { DEFAULT_ROUTE_MILE_MARKER_INTERVAL } from "@/features/routes/domain/constants";
 import type {
   Route,
@@ -62,6 +75,7 @@ export interface LayerToggleSnapshot {
   roadPathThickness: string;
   includeRoadMinorLow: boolean;
   includeRoadOutline: boolean;
+  artisticRendering: ArtisticRenderingConfig;
   includeTerrain3d: boolean;
   googleTerrain3dMode: GoogleTerrain3dMode;
   includeHillshade: boolean;
@@ -75,6 +89,7 @@ export interface LayerToggleSnapshot {
   contourDensity: ContourDensity;
   contourOpacity: string;
   contourColor: string;
+  terrainStyle: TerrainStyle;
   includeSatelliteLand: boolean;
   satelliteImagerySource: SatelliteImagerySource;
   satelliteSeamlessColor: boolean;
@@ -83,6 +98,30 @@ export interface LayerToggleSnapshot {
   satelliteSimplification: string;
   satelliteColorBands: string;
   satelliteSaturation: string;
+  includePapercut: boolean;
+  papercutPalette: PapercutPalette;
+  papercutSteps: string;
+  papercutSmoothing: string;
+  papercutShadowDepth: string;
+  papercutPaperGrain: string;
+  papercutLowColor: string;
+  papercutHighColor: string;
+  includePapercutBathy: boolean;
+  papercutBathyAutoFit: boolean;
+  papercutBathyPalette: PapercutBathyPalette;
+  papercutBathySteps: string;
+  papercutBathySmoothing: string;
+  papercutBathyShadowDepth: string;
+  papercutBathyPaperGrain: string;
+  papercutBathyMinDepth: string;
+  papercutBathyShallowColor: string;
+  papercutBathyDeepColor: string;
+  includeWatercolor: boolean;
+  includeWatercolorBathy: boolean;
+  watercolorBrushStyle: WatercolorBrushStyle;
+  watercolorEdgeBleed: string;
+  watercolorPigmentPooling: string;
+  watercolorPaperGrain: string;
 }
 
 export interface TypographyDesignSnapshot {
@@ -197,6 +236,7 @@ export function captureThemeDesignBaseline(
       roadPathThickness: form.roadPathThickness,
       includeRoadMinorLow: form.includeRoadMinorLow,
       includeRoadOutline: form.includeRoadOutline,
+      artisticRendering: cloneArtisticRenderingConfig(form.artisticRendering),
       includeTerrain3d: form.includeTerrain3d,
       googleTerrain3dMode: form.googleTerrain3dMode,
       includeHillshade: form.includeHillshade,
@@ -210,6 +250,7 @@ export function captureThemeDesignBaseline(
       contourDensity: form.contourDensity,
       contourOpacity: form.contourOpacity,
       contourColor: form.contourColor,
+      terrainStyle: form.terrainStyle,
       includeSatelliteLand: form.includeSatelliteLand,
       satelliteImagerySource: form.satelliteImagerySource,
       satelliteSeamlessColor: form.satelliteSeamlessColor,
@@ -218,6 +259,30 @@ export function captureThemeDesignBaseline(
       satelliteSimplification: form.satelliteSimplification,
       satelliteColorBands: form.satelliteColorBands,
       satelliteSaturation: form.satelliteSaturation,
+      includePapercut: form.includePapercut,
+      papercutPalette: form.papercutPalette,
+      papercutSteps: form.papercutSteps,
+      papercutSmoothing: form.papercutSmoothing,
+      papercutShadowDepth: form.papercutShadowDepth,
+      papercutPaperGrain: form.papercutPaperGrain,
+      papercutLowColor: form.papercutLowColor,
+      papercutHighColor: form.papercutHighColor,
+      includePapercutBathy: form.includePapercutBathy,
+      papercutBathyAutoFit: form.papercutBathyAutoFit,
+      papercutBathyPalette: form.papercutBathyPalette,
+      papercutBathySteps: form.papercutBathySteps,
+      papercutBathySmoothing: form.papercutBathySmoothing,
+      papercutBathyShadowDepth: form.papercutBathyShadowDepth,
+      papercutBathyPaperGrain: form.papercutBathyPaperGrain,
+      papercutBathyMinDepth: form.papercutBathyMinDepth,
+      papercutBathyShallowColor: form.papercutBathyShallowColor,
+      papercutBathyDeepColor: form.papercutBathyDeepColor,
+      includeWatercolor: form.includeWatercolor,
+      includeWatercolorBathy: form.includeWatercolorBathy,
+      watercolorBrushStyle: form.watercolorBrushStyle,
+      watercolorEdgeBleed: form.watercolorEdgeBleed,
+      watercolorPigmentPooling: form.watercolorPigmentPooling,
+      watercolorPaperGrain: form.watercolorPaperGrain,
     },
     typography: {
       posterTextMode: form.posterTextMode,
@@ -341,6 +406,7 @@ export function isThemeDesignModified({
     form.roadPathThickness !== l.roadPathThickness ||
     form.includeRoadMinorLow !== l.includeRoadMinorLow ||
     form.includeRoadOutline !== l.includeRoadOutline ||
+    !areArtisticRenderingConfigsEqual(form.artisticRendering, l.artisticRendering) ||
     form.includeTerrain3d !== l.includeTerrain3d ||
     form.googleTerrain3dMode !== l.googleTerrain3dMode ||
     form.includeHillshade !== l.includeHillshade ||
@@ -354,6 +420,7 @@ export function isThemeDesignModified({
     form.contourDensity !== l.contourDensity ||
     form.contourOpacity !== l.contourOpacity ||
     form.contourColor !== l.contourColor ||
+    form.terrainStyle !== l.terrainStyle ||
     form.includeSatelliteLand !== l.includeSatelliteLand ||
     form.satelliteImagerySource !== l.satelliteImagerySource ||
     form.satelliteSeamlessColor !== l.satelliteSeamlessColor ||
@@ -361,7 +428,31 @@ export function isThemeDesignModified({
     form.satelliteOpacity !== l.satelliteOpacity ||
     form.satelliteSimplification !== l.satelliteSimplification ||
     form.satelliteColorBands !== l.satelliteColorBands ||
-    form.satelliteSaturation !== l.satelliteSaturation
+    form.satelliteSaturation !== l.satelliteSaturation ||
+    form.includePapercut !== l.includePapercut ||
+    form.papercutPalette !== l.papercutPalette ||
+    form.papercutSteps !== l.papercutSteps ||
+    form.papercutSmoothing !== l.papercutSmoothing ||
+    form.papercutShadowDepth !== l.papercutShadowDepth ||
+    form.papercutPaperGrain !== l.papercutPaperGrain ||
+    form.papercutLowColor !== l.papercutLowColor ||
+    form.papercutHighColor !== l.papercutHighColor ||
+    form.includePapercutBathy !== l.includePapercutBathy ||
+    form.papercutBathyAutoFit !== l.papercutBathyAutoFit ||
+    form.papercutBathyPalette !== l.papercutBathyPalette ||
+    form.papercutBathySteps !== l.papercutBathySteps ||
+    form.papercutBathySmoothing !== l.papercutBathySmoothing ||
+    form.papercutBathyShadowDepth !== l.papercutBathyShadowDepth ||
+    form.papercutBathyPaperGrain !== l.papercutBathyPaperGrain ||
+    form.papercutBathyMinDepth !== l.papercutBathyMinDepth ||
+    form.papercutBathyShallowColor !== l.papercutBathyShallowColor ||
+    form.papercutBathyDeepColor !== l.papercutBathyDeepColor ||
+    form.includeWatercolor !== l.includeWatercolor ||
+    form.includeWatercolorBathy !== l.includeWatercolorBathy ||
+    form.watercolorBrushStyle !== l.watercolorBrushStyle ||
+    form.watercolorEdgeBleed !== l.watercolorEdgeBleed ||
+    form.watercolorPigmentPooling !== l.watercolorPigmentPooling ||
+    form.watercolorPaperGrain !== l.watercolorPaperGrain
   ) {
     return true;
   }

@@ -1,5 +1,9 @@
 import type {
   DbBootstrapPayload,
+  DbDataSourceCategory,
+  DbDataSourceDepthUnit,
+  DbDataSourceProviderType,
+  DbDataSourceRecord,
   DbGpxRouteRecord,
   DbLayoutRecord,
   DbProductRecord,
@@ -371,6 +375,71 @@ export function bulkProductsInDbApi(
   confirmLocked = false,
 ): Promise<{ affected: number }> {
   return requestJson("/api/db/products/bulk", {
+    method: "POST",
+    token,
+    body: { action, ids, confirmLocked },
+  });
+}
+
+/* Data Sources */
+export interface DbDataSourceInput {
+  id: string;
+  name: string;
+  category?: DbDataSourceCategory;
+  providerType?: DbDataSourceProviderType;
+  endpointUrl: string;
+  regionLabel?: string;
+  bboxWest?: number;
+  bboxSouth?: number;
+  bboxEast?: number;
+  bboxNorth?: number;
+  depthUnit?: DbDataSourceDepthUnit;
+  minField?: string;
+  maxField?: string;
+  priority?: number;
+  enabled?: boolean;
+  notes?: string;
+  isLocked?: boolean;
+}
+
+export function postDataSourceInDb(
+  token: string,
+  body: DbDataSourceInput,
+): Promise<{ dataSource: DbDataSourceRecord }> {
+  return requestJson("/api/db/data-sources", { method: "POST", token, body });
+}
+
+export function patchDataSourceInDb(
+  token: string,
+  id: string,
+  body: Partial<Omit<DbDataSourceInput, "id">> & { confirmLocked?: boolean },
+): Promise<{ dataSource: DbDataSourceRecord }> {
+  return requestJson(`/api/db/data-sources/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    token,
+    body,
+  });
+}
+
+export function deleteDataSourceInDbApi(
+  token: string,
+  id: string,
+  confirmLocked = false,
+): Promise<{ deletedId: string }> {
+  return requestJson(`/api/db/data-sources/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    token,
+    body: { confirmLocked },
+  });
+}
+
+export function bulkDataSourcesInDbApi(
+  token: string,
+  action: "delete" | "lock" | "unlock",
+  ids: string[],
+  confirmLocked = false,
+): Promise<{ affected: number }> {
+  return requestJson("/api/db/data-sources/bulk", {
     method: "POST",
     token,
     body: { action, ids, confirmLocked },

@@ -57,6 +57,33 @@ import {
   type PapercutBathyPalette,
   type PapercutPalette,
 } from "@/features/map/infrastructure/papercutTerrain";
+import {
+  DEFAULT_WATERCOLOR_BRUSH_STYLE,
+  WATERCOLOR_BATHY_LAYER_ID,
+  WATERCOLOR_BATHY_SOURCE_ID,
+  WATERCOLOR_LAYER_ID,
+  WATERCOLOR_MAX_ZOOM,
+  WATERCOLOR_SOURCE_ID,
+  getWatercolorBathyTileUrl,
+  getWatercolorTileUrl,
+  normalizeWatercolorBrushStyle,
+  normalizeWatercolorEdgeBleed,
+  normalizeWatercolorPaperGrain,
+  normalizeWatercolorPigmentPooling,
+  type WatercolorBrushStyle,
+} from "@/features/map/infrastructure/watercolorTerrain";
+import {
+  ARTISTIC_TRANSPORT_LAYER_ID,
+  ARTISTIC_TRANSPORT_SOURCE_ID,
+  ARTISTIC_WATERWAYS_LAYER_ID,
+  ARTISTIC_WATERWAYS_SOURCE_ID,
+  getArtisticLinesTileUrl,
+} from "@/features/map/infrastructure/artisticLines";
+import {
+  DEFAULT_ARTISTIC_RENDERING,
+  normalizeArtisticRenderingConfig,
+  type ArtisticRenderingConfig,
+} from "@/features/map/domain/artisticRendering";
 import { clamp } from "@/shared/geo/math";
 import { blendHex, normalizeHexColor } from "@/shared/utils/color";
 import type { SourceSpecification, StyleSpecification } from "maplibre-gl";
@@ -393,6 +420,7 @@ export function generateMapStyle(
     roadPathThickness?: number;
     includeRoadMinorLow?: boolean;
     includeRoadOutline?: boolean;
+    artisticRendering?: ArtisticRenderingConfig;
     includeTerrain3d?: boolean;
     includeHillshade?: boolean;
     terrainExaggeration?: number;
@@ -431,6 +459,12 @@ export function generateMapStyle(
     papercutBathyMaxDepth?: number | null;
     papercutBathyShallowColor?: string;
     papercutBathyDeepColor?: string;
+    includeWatercolor?: boolean;
+    includeWatercolorBathy?: boolean;
+    watercolorBrushStyle?: WatercolorBrushStyle;
+    watercolorEdgeBleed?: number;
+    watercolorPigmentPooling?: number;
+    watercolorPaperGrain?: number;
     includePlaceNames?: boolean;
     placeNameDetail?: number;
     placeNamesPolitical?: boolean;
@@ -476,6 +510,10 @@ export function generateMapStyle(
     roadPathStyle === "dashed" ? "butt" : "round";
   const includeRoadMinorLow = options?.includeRoadMinorLow ?? true;
   const includeRoadOutline = options?.includeRoadOutline ?? true;
+  const artisticRendering = options?.artisticRendering
+    ? normalizeArtisticRenderingConfig(options.artisticRendering)
+    : DEFAULT_ARTISTIC_RENDERING;
+  const isArtisticLines = artisticRendering.mode === "artistic";
   const includeTerrain3d = options?.includeTerrain3d ?? false;
   const includeHillshade = options?.includeHillshade ?? false;
   const terrainExaggeration = normalizeTerrainExaggeration(
@@ -573,7 +611,22 @@ export function generateMapStyle(
   );
   const papercutBathyShallowColor = options?.papercutBathyShallowColor ?? "";
   const papercutBathyDeepColor = options?.papercutBathyDeepColor ?? "";
-  const replacesBaseLand = includeSatelliteLand || includePapercut;
+  const includeWatercolor = options?.includeWatercolor ?? false;
+  const includeWatercolorBathy = options?.includeWatercolorBathy ?? false;
+  const watercolorBrushStyle = normalizeWatercolorBrushStyle(
+    options?.watercolorBrushStyle ?? DEFAULT_WATERCOLOR_BRUSH_STYLE,
+  );
+  const watercolorEdgeBleed = normalizeWatercolorEdgeBleed(
+    options?.watercolorEdgeBleed,
+  );
+  const watercolorPigmentPooling = normalizeWatercolorPigmentPooling(
+    options?.watercolorPigmentPooling,
+  );
+  const watercolorPaperGrain = normalizeWatercolorPaperGrain(
+    options?.watercolorPaperGrain,
+  );
+  const replacesBaseLand =
+    includeSatelliteLand || includePapercut || includeWatercolor;
   const includePlaceNames =
     (options?.includePlaceNames ?? false) && !includeTerrain3d;
   const placeNameDetail = normalizePlaceNameDetail(options?.placeNameDetail);
@@ -813,6 +866,136 @@ export function generateMapStyle(
     };
   }
 
+  if (includeWatercolor) {
+    sources[WATERCOLOR_SOURCE_ID] = {
+      type: "raster",
+      tiles: [
+        getWatercolorTileUrl({
+          theme,
+          palette: papercutPalette,
+          steps: papercutSteps,
+          smoothing: papercutSmoothing,
+          brushStyle: watercolorBrushStyle,
+          edgeBleed: watercolorEdgeBleed,
+          pigmentPooling: watercolorPigmentPooling,
+          paperGrain: watercolorPaperGrain,
+          lowColor: papercutLowColor,
+          highColor: papercutHighColor,
+          exaggeration: terrainExaggeration,
+        }),
+      ],
+      tileSize: 256,
+      maxzoom: WATERCOLOR_MAX_ZOOM,
+    };
+  }
+
+  if (includeWatercolorBathy) {
+    sources[WATERCOLOR_BATHY_SOURCE_ID] = {
+      type: "raster",
+      tiles: [
+        getWatercolorBathyTileUrl({
+          theme,
+          palette: papercutBathyPalette,
+          steps: papercutBathySteps,
+          smoothing: papercutBathySmoothing,
+          brushStyle: watercolorBrushStyle,
+          edgeBleed: watercolorEdgeBleed,
+          pigmentPooling: watercolorPigmentPooling,
+          paperGrain: watercolorPaperGrain,
+          minDepthMeters: papercutBathyMinDepth,
+          maxDepthMeters: papercutBathyMaxDepth,
+          shallowColor: papercutBathyShallowColor,
+          deepColor: papercutBathyDeepColor,
+        }),
+      ],
+      tileSize: 256,
+      maxzoom: WATERCOLOR_MAX_ZOOM,
+    };
+  }
+
+  const artisticRoadColors = {
+    major: theme.map.roads.major,
+    minorHigh: roadMinorHighColor,
+    minorMid: roadMinorMidColor,
+    minorLow: roadMinorLowColor,
+    path: roadPathColor,
+    outline: roadOutlineColor,
+  };
+  const artisticPapercutBackdrop = {
+    enabled: includePapercut,
+    palette: papercutPalette,
+    steps: papercutSteps,
+    smoothing: papercutSmoothing,
+    shadowDepth: papercutShadowDepth,
+    paperGrain: papercutPaperGrain,
+    exaggeration: terrainExaggeration,
+    lowColor: papercutLowColor,
+    highColor: papercutHighColor,
+  };
+  const artisticWatercolorBackdrop = {
+    enabled: includeWatercolor,
+    palette: papercutPalette,
+    steps: papercutSteps,
+    smoothing: papercutSmoothing,
+    brushStyle: watercolorBrushStyle,
+    edgeBleed: watercolorEdgeBleed,
+    pigmentPooling: watercolorPigmentPooling,
+    paperGrain: watercolorPaperGrain,
+    exaggeration: terrainExaggeration,
+    lowColor: papercutLowColor,
+    highColor: papercutHighColor,
+  };
+
+  if (isArtisticLines && includeWaterways) {
+    sources[ARTISTIC_WATERWAYS_SOURCE_ID] = {
+      type: "raster",
+      tiles: [
+        getArtisticLinesTileUrl({
+          group: "waterways",
+          theme,
+          config: artisticRendering,
+          includeRoads,
+          includeRoadPath,
+          includeRail,
+          includeRoadMinorLow,
+          includeRoadOutline,
+          roadPathStyle,
+          roadPathThickness,
+          roadColors: artisticRoadColors,
+          papercutBackdrop: artisticPapercutBackdrop,
+          watercolorBackdrop: artisticWatercolorBackdrop,
+        }),
+      ],
+      tileSize: 256,
+      maxzoom: 18,
+    };
+  }
+
+  if (isArtisticLines && (includeRoads || includeRoadPath || includeRail)) {
+    sources[ARTISTIC_TRANSPORT_SOURCE_ID] = {
+      type: "raster",
+      tiles: [
+        getArtisticLinesTileUrl({
+          group: "transport",
+          theme,
+          config: artisticRendering,
+          includeRoads,
+          includeRoadPath,
+          includeRail,
+          includeRoadMinorLow,
+          includeRoadOutline,
+          roadPathStyle,
+          roadPathThickness,
+          roadColors: artisticRoadColors,
+          papercutBackdrop: artisticPapercutBackdrop,
+          watercolorBackdrop: artisticWatercolorBackdrop,
+        }),
+      ],
+      tileSize: 256,
+      maxzoom: 18,
+    };
+  }
+
   const hillshadePaint: Record<string, unknown> =
     hillshadeMethod === "multidirectional"
       ? {
@@ -899,6 +1082,24 @@ export function generateMapStyle(
             {
               id: PAPERCUT_LAYER_ID,
               source: PAPERCUT_SOURCE_ID,
+              type: "raster" as const,
+              layout: { visibility: "visible" as const },
+              paint: {
+                "raster-opacity": 1,
+                "raster-opacity-transition": { duration: 0 },
+                "raster-resampling": "linear" as const,
+              },
+            },
+          ]
+        : []),
+
+      // Optional Watercolor terrain replaces landcover/parks with translucent
+      // painted elevation washes, pigment pooling, and cold-press paper grain.
+      ...(includeWatercolor
+        ? [
+            {
+              id: WATERCOLOR_LAYER_ID,
+              source: WATERCOLOR_SOURCE_ID,
               type: "raster" as const,
               layout: { visibility: "visible" as const },
               paint: {
@@ -1026,22 +1227,61 @@ export function generateMapStyle(
           ]
         : []),
 
+      // Optional Watercolor bathymetry overlays translucent painted depth washes
+      // above base water while staying transparent on land.
+      ...(includeWatercolorBathy
+        ? [
+            {
+              id: WATERCOLOR_BATHY_LAYER_ID,
+              source: WATERCOLOR_BATHY_SOURCE_ID,
+              type: "raster" as const,
+              layout: { visibility: "visible" as const },
+              paint: {
+                "raster-opacity": 1,
+                "raster-opacity-transition": { duration: 0 },
+                "raster-resampling": "linear" as const,
+              },
+            },
+          ]
+        : []),
+
       {
         id: "waterway",
         source: SOURCE_ID,
         "source-layer": "waterway",
         type: "line" as const,
+        metadata: { artisticOriginalVisible: includeWaterways },
         filter: lineClassFilter(["river", "canal", "stream", "ditch"]),
         paint: {
           "line-color": theme.map.waterway,
           "line-width": widthExpr(waterwayWidthStops),
         },
         layout: {
-          visibility: includeWaterways ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeWaterways && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },
       },
+
+      ...(isArtisticLines && includeWaterways
+        ? [
+            {
+              id: ARTISTIC_WATERWAYS_LAYER_ID,
+              source: ARTISTIC_WATERWAYS_SOURCE_ID,
+              type: "raster" as const,
+              layout: { visibility: "visible" as const },
+              paint: {
+                "raster-opacity": 1,
+                "raster-opacity-transition": { duration: 0 },
+                "raster-fade-duration": 0,
+                "raster-resampling": "linear" as const,
+              },
+            },
+          ]
+        : []),
 
       {
         id: "aeroway",
@@ -1080,6 +1320,7 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line" as const,
+        metadata: { artisticOriginalVisible: includeRail },
         filter: lineClassFilter(MAP_RAIL_CLASSES),
         paint: {
           "line-color": theme.map.rail,
@@ -1092,7 +1333,10 @@ export function generateMapStyle(
           "line-dasharray": [2, 1.6],
         },
         layout: {
-          visibility: includeRail ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRail && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },
@@ -1104,6 +1348,7 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line",
+        metadata: { artisticOriginalVisible: includeRoadPath },
         minzoom: ROAD_PATH_OVERVIEW_MIN_ZOOM,
         maxzoom: ROAD_OVERVIEW_MAX_ZOOM,
         filter: lineClassFilter(MAP_ROAD_PATH_CLASSES),
@@ -1120,7 +1365,10 @@ export function generateMapStyle(
           ...(roadPathDasharray ? { "line-dasharray": roadPathDasharray } : {}),
         },
         layout: {
-          visibility: includeRoadPath ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRoadPath && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": roadPathLineCap,
           "line-join": "round" as const,
         },
@@ -1130,6 +1378,7 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line",
+        metadata: { artisticOriginalVisible: includeRoads },
         minzoom: ROAD_MINOR_OVERVIEW_MIN_ZOOM,
         maxzoom: ROAD_OVERVIEW_MAX_ZOOM,
         filter: lineClassFilter(MAP_ROAD_MINOR_LOW_CLASSES),
@@ -1145,7 +1394,10 @@ export function generateMapStyle(
             : 0,
         },
         layout: {
-          visibility: includeRoads ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRoads && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },
@@ -1155,6 +1407,7 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line",
+        metadata: { artisticOriginalVisible: includeRoads },
         minzoom: ROAD_MINOR_OVERVIEW_MIN_ZOOM,
         maxzoom: ROAD_OVERVIEW_MAX_ZOOM,
         filter: lineClassFilter(MAP_ROAD_MINOR_MID_CLASSES),
@@ -1168,7 +1421,10 @@ export function generateMapStyle(
           ]),
         },
         layout: {
-          visibility: includeRoads ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRoads && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },
@@ -1178,6 +1434,7 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line",
+        metadata: { artisticOriginalVisible: includeRoads },
         minzoom: ROAD_MINOR_OVERVIEW_MIN_ZOOM,
         maxzoom: ROAD_OVERVIEW_MAX_ZOOM,
         filter: lineClassFilter(MAP_ROAD_MINOR_HIGH_CLASSES),
@@ -1191,7 +1448,10 @@ export function generateMapStyle(
           ]),
         },
         layout: {
-          visibility: includeRoads ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRoads && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },
@@ -1203,6 +1463,10 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line",
+        metadata: {
+          artisticOriginalVisible:
+            includeRoadPath && includeRoadOutline && roadPathStyle === "solid",
+        },
         minzoom: ROAD_PATH_DETAIL_MIN_ZOOM,
         filter: lineClassFilter(MAP_ROAD_PATH_CLASSES),
         paint: {
@@ -1219,7 +1483,10 @@ export function generateMapStyle(
         },
         layout: {
           visibility:
-            includeRoadPath && includeRoadOutline && roadPathStyle === "solid"
+            includeRoadPath &&
+            includeRoadOutline &&
+            roadPathStyle === "solid" &&
+            !isArtisticLines
               ? ("visible" as const)
               : ("none" as const),
           "line-cap": "round" as const,
@@ -1231,6 +1498,7 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line",
+        metadata: { artisticOriginalVisible: includeRoads },
         minzoom: ROAD_MINOR_DETAIL_MIN_ZOOM,
         filter: lineClassFilter(MAP_ROAD_MINOR_MID_CLASSES),
         paint: {
@@ -1245,7 +1513,10 @@ export function generateMapStyle(
             : 0,
         },
         layout: {
-          visibility: includeRoads ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRoads && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },
@@ -1255,6 +1526,7 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line",
+        metadata: { artisticOriginalVisible: includeRoads },
         minzoom: ROAD_MINOR_DETAIL_MIN_ZOOM,
         filter: lineClassFilter(MAP_ROAD_MINOR_HIGH_CLASSES),
         paint: {
@@ -1269,7 +1541,10 @@ export function generateMapStyle(
             : 0,
         },
         layout: {
-          visibility: includeRoads ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRoads && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },
@@ -1279,6 +1554,7 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line",
+        metadata: { artisticOriginalVisible: includeRoads },
         filter: lineClassFilter(MAP_ROAD_MAJOR_CLASSES),
         paint: {
           "line-color": roadOutlineColor,
@@ -1286,7 +1562,10 @@ export function generateMapStyle(
           "line-opacity": includeRoadOutline ? 0.95 : 0,
         },
         layout: {
-          visibility: includeRoads ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRoads && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },
@@ -1298,6 +1577,7 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line",
+        metadata: { artisticOriginalVisible: includeRoadPath },
         minzoom: ROAD_PATH_DETAIL_MIN_ZOOM,
         filter: lineClassFilter(MAP_ROAD_PATH_CLASSES),
         paint: {
@@ -1313,7 +1593,10 @@ export function generateMapStyle(
           ...(roadPathDasharray ? { "line-dasharray": roadPathDasharray } : {}),
         },
         layout: {
-          visibility: includeRoadPath ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRoadPath && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": roadPathLineCap,
           "line-join": "round" as const,
         },
@@ -1323,6 +1606,7 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line",
+        metadata: { artisticOriginalVisible: includeRoads },
         minzoom: ROAD_MINOR_DETAIL_MIN_ZOOM,
         filter: lineClassFilter(MAP_ROAD_MINOR_LOW_CLASSES),
         paint: {
@@ -1337,7 +1621,10 @@ export function generateMapStyle(
             : 0,
         },
         layout: {
-          visibility: includeRoads ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRoads && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },
@@ -1347,6 +1634,7 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line",
+        metadata: { artisticOriginalVisible: includeRoads },
         minzoom: ROAD_MINOR_DETAIL_MIN_ZOOM,
         filter: lineClassFilter(MAP_ROAD_MINOR_MID_CLASSES),
         paint: {
@@ -1359,7 +1647,10 @@ export function generateMapStyle(
           ]),
         },
         layout: {
-          visibility: includeRoads ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRoads && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },
@@ -1369,6 +1660,7 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line",
+        metadata: { artisticOriginalVisible: includeRoads },
         minzoom: ROAD_MINOR_DETAIL_MIN_ZOOM,
         filter: lineClassFilter(MAP_ROAD_MINOR_HIGH_CLASSES),
         paint: {
@@ -1381,7 +1673,10 @@ export function generateMapStyle(
           ]),
         },
         layout: {
-          visibility: includeRoads ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRoads && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },
@@ -1391,17 +1686,38 @@ export function generateMapStyle(
         source: SOURCE_ID,
         "source-layer": "transportation",
         type: "line",
+        metadata: { artisticOriginalVisible: includeRoads },
         filter: lineClassFilter(MAP_ROAD_MAJOR_CLASSES),
         paint: {
           "line-color": theme.map.roads.major,
           "line-width": widthExpr(roadMajorWidthStops),
         },
         layout: {
-          visibility: includeRoads ? ("visible" as const) : ("none" as const),
+          visibility:
+            includeRoads && !isArtisticLines
+              ? ("visible" as const)
+              : ("none" as const),
           "line-cap": "round" as const,
           "line-join": "round" as const,
         },
       },
+
+      ...(isArtisticLines && (includeRoads || includeRoadPath || includeRail)
+        ? [
+            {
+              id: ARTISTIC_TRANSPORT_LAYER_ID,
+              source: ARTISTIC_TRANSPORT_SOURCE_ID,
+              type: "raster" as const,
+              layout: { visibility: "visible" as const },
+              paint: {
+                "raster-opacity": 1,
+                "raster-opacity-transition": { duration: 0 },
+                "raster-fade-duration": 0,
+                "raster-resampling": "linear" as const,
+              },
+            },
+          ]
+        : []),
 
       // Optional Political Boundaries (land borders only, theme-matched hierarchy):
       // drawn above roads/water/terrain and below placename labels.

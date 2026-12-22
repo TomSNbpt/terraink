@@ -43,6 +43,10 @@ import {
   generateMapStyle,
 } from "@/features/map/infrastructure/maplibreStyle";
 import {
+  DEFAULT_ARTISTIC_RENDERING,
+  cloneArtisticRenderingConfig,
+} from "@/features/map/domain/artisticRendering";
+import {
   DEFAULT_CONTOUR_DENSITY,
   DEFAULT_CONTOUR_OPACITY,
   DEFAULT_HILLSHADE_DIRECTION,
@@ -79,6 +83,13 @@ import {
   DEFAULT_PAPERCUT_STEPS,
   sampleViewportBathymetryMaxDepth,
 } from "@/features/map/infrastructure/papercutTerrain";
+import {
+  DEFAULT_TERRAIN_STYLE,
+  DEFAULT_WATERCOLOR_BRUSH_STYLE,
+  DEFAULT_WATERCOLOR_EDGE_BLEED,
+  DEFAULT_WATERCOLOR_PAPER_GRAIN,
+  DEFAULT_WATERCOLOR_PIGMENT_POOLING,
+} from "@/features/map/infrastructure/watercolorTerrain";
 import { MAP_MAX_PITCH } from "@/features/map/infrastructure/constants";
 import type { StyleSpecification } from "maplibre-gl";
 import type { MapInstanceRef } from "@/features/map/domain/types";
@@ -197,6 +208,7 @@ export const DEFAULT_FORM: PosterForm = {
   roadPathThickness: DEFAULT_ROAD_PATH_THICKNESS,
   includeRoadMinorLow: true,
   includeRoadOutline: true,
+  artisticRendering: cloneArtisticRenderingConfig(DEFAULT_ARTISTIC_RENDERING),
   includeTerrain3d: false,
   googleTerrain3dMode: DEFAULT_GOOGLE_TERRAIN_3D_MODE,
   includeHillshade: false,
@@ -210,6 +222,7 @@ export const DEFAULT_FORM: PosterForm = {
   contourDensity: DEFAULT_CONTOUR_DENSITY,
   contourOpacity: DEFAULT_CONTOUR_OPACITY,
   contourColor: "",
+  terrainStyle: DEFAULT_TERRAIN_STYLE,
   includeSatelliteLand: false,
   satelliteImagerySource: DEFAULT_SATELLITE_IMAGERY_SOURCE,
   satelliteSeamlessColor: DEFAULT_SATELLITE_SEAMLESS_COLOR,
@@ -236,6 +249,12 @@ export const DEFAULT_FORM: PosterForm = {
   papercutBathyMinDepth: DEFAULT_PAPERCUT_BATHY_MIN_DEPTH,
   papercutBathyShallowColor: DEFAULT_PAPERCUT_BATHY_SHALLOW_COLOR,
   papercutBathyDeepColor: DEFAULT_PAPERCUT_BATHY_DEEP_COLOR,
+  includeWatercolor: false,
+  includeWatercolorBathy: false,
+  watercolorBrushStyle: DEFAULT_WATERCOLOR_BRUSH_STYLE,
+  watercolorEdgeBleed: DEFAULT_WATERCOLOR_EDGE_BLEED,
+  watercolorPigmentPooling: DEFAULT_WATERCOLOR_PIGMENT_POOLING,
+  watercolorPaperGrain: DEFAULT_WATERCOLOR_PAPER_GRAIN,
   showMarkers: true,
   overlayGradients: cloneOverlayGradients(DEFAULT_OVERLAY_GRADIENTS),
   elevationProfile: cloneElevationProfile(DEFAULT_ELEVATION_PROFILE),
@@ -384,6 +403,7 @@ export function PosterProvider({ children }: { children: ReactNode }) {
     catalogRevision,
     dbProducts,
     dbMarkers,
+    dbDataSources,
     dbSettings,
   } = useCatalog();
   const [state, dispatch] = useReducer(
@@ -651,7 +671,9 @@ export function PosterProvider({ children }: { children: ReactNode }) {
   }, [state.userDefaults]);
 
   useEffect(() => {
-    if (!state.form.includePapercutBathy || !state.form.papercutBathyAutoFit) {
+    const isBathyActive =
+      state.form.includePapercutBathy || state.form.includeWatercolorBathy;
+    if (!isBathyActive || !state.form.papercutBathyAutoFit) {
       bathyViewportMaxDepthRef.current = null;
       setBathyViewportMaxDepth(null);
       return;
@@ -724,12 +746,14 @@ export function PosterProvider({ children }: { children: ReactNode }) {
     };
   }, [
     state.form.includePapercutBathy,
+    state.form.includeWatercolorBathy,
     state.form.papercutBathyAutoFit,
     state.form.latitude,
     state.form.longitude,
     state.form.distance,
     state.form.width,
     state.form.height,
+    dbDataSources,
   ]);
 
   const mapStyle = useMemo(
@@ -757,6 +781,7 @@ export function PosterProvider({ children }: { children: ReactNode }) {
         roadPathThickness: Number(state.form.roadPathThickness),
         includeRoadMinorLow: state.form.includeRoadMinorLow,
         includeRoadOutline: state.form.includeRoadOutline,
+        artisticRendering: state.form.artisticRendering,
         includeTerrain3d: state.form.includeTerrain3d,
         includeHillshade: state.form.includeHillshade,
         terrainExaggeration: Number(state.form.terrainExaggeration),
@@ -797,6 +822,12 @@ export function PosterProvider({ children }: { children: ReactNode }) {
           : null,
         papercutBathyShallowColor: state.form.papercutBathyShallowColor,
         papercutBathyDeepColor: state.form.papercutBathyDeepColor,
+        includeWatercolor: state.form.includeWatercolor,
+        includeWatercolorBathy: state.form.includeWatercolorBathy,
+        watercolorBrushStyle: state.form.watercolorBrushStyle,
+        watercolorEdgeBleed: Number(state.form.watercolorEdgeBleed),
+        watercolorPigmentPooling: Number(state.form.watercolorPigmentPooling),
+        watercolorPaperGrain: Number(state.form.watercolorPaperGrain),
         distanceMeters: Number(state.form.distance),
       }),
     [
@@ -823,6 +854,7 @@ export function PosterProvider({ children }: { children: ReactNode }) {
       state.form.roadPathThickness,
       state.form.includeRoadMinorLow,
       state.form.includeRoadOutline,
+      state.form.artisticRendering,
       state.form.includeTerrain3d,
       state.form.includeHillshade,
       state.form.terrainExaggeration,
@@ -862,7 +894,14 @@ export function PosterProvider({ children }: { children: ReactNode }) {
       state.form.papercutBathyMinDepth,
       state.form.papercutBathyShallowColor,
       state.form.papercutBathyDeepColor,
+      state.form.includeWatercolor,
+      state.form.includeWatercolorBathy,
+      state.form.watercolorBrushStyle,
+      state.form.watercolorEdgeBleed,
+      state.form.watercolorPigmentPooling,
+      state.form.watercolorPaperGrain,
       state.form.distance,
+      dbDataSources,
     ],
   );
 
@@ -891,6 +930,7 @@ export function PosterProvider({ children }: { children: ReactNode }) {
       roadPathThickness: Number(state.form.roadPathThickness),
       includeRoadMinorLow: state.form.includeRoadMinorLow,
       includeRoadOutline: state.form.includeRoadOutline,
+      artisticRendering: state.form.artisticRendering,
       includeTerrain3d: state.form.includeTerrain3d,
       includeHillshade: state.form.includeHillshade,
       terrainExaggeration: Number(state.form.terrainExaggeration),
@@ -931,6 +971,12 @@ export function PosterProvider({ children }: { children: ReactNode }) {
         : null,
       papercutBathyShallowColor: state.form.papercutBathyShallowColor,
       papercutBathyDeepColor: state.form.papercutBathyDeepColor,
+      includeWatercolor: state.form.includeWatercolor,
+      includeWatercolorBathy: state.form.includeWatercolorBathy,
+      watercolorBrushStyle: state.form.watercolorBrushStyle,
+      watercolorEdgeBleed: Number(state.form.watercolorEdgeBleed),
+      watercolorPigmentPooling: Number(state.form.watercolorPigmentPooling),
+      watercolorPaperGrain: Number(state.form.watercolorPaperGrain),
       distanceMeters: Number(state.form.distance),
     });
   }, [
@@ -958,6 +1004,7 @@ export function PosterProvider({ children }: { children: ReactNode }) {
     state.form.roadPathThickness,
     state.form.includeRoadMinorLow,
     state.form.includeRoadOutline,
+    state.form.artisticRendering,
     state.form.includeTerrain3d,
     state.form.includeHillshade,
     state.form.terrainExaggeration,
@@ -997,6 +1044,12 @@ export function PosterProvider({ children }: { children: ReactNode }) {
     state.form.papercutBathyMinDepth,
     state.form.papercutBathyShallowColor,
     state.form.papercutBathyDeepColor,
+    state.form.includeWatercolor,
+    state.form.includeWatercolorBathy,
+    state.form.watercolorBrushStyle,
+    state.form.watercolorEdgeBleed,
+    state.form.watercolorPigmentPooling,
+    state.form.watercolorPaperGrain,
     state.form.distance,
   ]);
 
